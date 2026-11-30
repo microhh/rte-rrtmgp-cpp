@@ -335,7 +335,7 @@ void Raytracer_lw::trace_rays(
     dim3 grid(rt_kernel_grid_size);
     dim3 block(rt_kernel_block_size);
 
-    const Int rng_offset = igpt*rt_lw_kernel_grid*rt_lw_kernel_block;
+    const Int rng_offset = igpt*rt_lw_kernel_grid*rt_lw_kernel_block + (this->pseudo_rng_seed << 32);
     const Int qrng_gpt_offset = this->qrng_igpt * rt_kernel_grid_size * rt_kernel_block_size * photons_per_thread;
     ++this->qrng_igpt;
 

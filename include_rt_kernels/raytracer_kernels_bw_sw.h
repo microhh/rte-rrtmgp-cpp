@@ -41,7 +41,7 @@ void launch_ray_tracer_kernel_bw_sw(
         const dim3 grid,
         const dim3 block,
         const size_t shared_mem_bytes,
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count_direct,

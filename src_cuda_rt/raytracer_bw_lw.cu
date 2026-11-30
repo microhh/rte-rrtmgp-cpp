@@ -291,13 +291,15 @@ void Raytracer_bw_lw::trace_rays(
 
     dim3 grid{bw_lw_kernel_grid}, block{bw_lw_kernel_block};
 
+    const Int rng_offset = Int(igpt-1)*bw_lw_kernel_grid*bw_lw_kernel_block + (this->pseudo_rng_seed << 32);
+
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);
 
     launch_ray_tracer_kernel_bw_lw(
             dz_constant,
             grid, block,
-            igpt-1,
+            rng_offset,
             photons_per_pixel, k_null_grid.ptr(),
             camera_count.ptr(),
             shot_count.ptr(),

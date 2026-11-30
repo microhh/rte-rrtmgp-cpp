@@ -81,6 +81,8 @@ class Radiation_solver_bw_longwave
         { return this->kdist_gpu->get_band_lims_wavenumber(); }
         #endif
 
+        void set_pseudo_rng_seed(const Int seed) { raytracer.set_pseudo_rng_seed(seed); }
+
     private:
 
         #ifdef __CUDACC__
@@ -199,6 +201,8 @@ class Radiation_solver_bw_shortwave
         Array<Float,2> get_band_lims_wavenumber_gpu() const
         { return this->kdist_gpu->get_band_lims_wavenumber(); }
         #endif
+
+        void set_pseudo_rng_seed(const Int seed) { raytracer.set_pseudo_rng_seed(seed); }
 
     private:
 

@@ -60,9 +60,16 @@ class Raytracer
                 Array_gpu<Float,3>& flux_abs_dir,
                 Array_gpu<Float,3>& flux_abs_dif);
 
+        void set_pseudo_rng_seed(const Int seed)
+        {
+            this->pseudo_rng_seed = seed;
+        }
+
     private:
         curandDirectionVectors32_t* qrng_vectors_gpu;
         unsigned int* qrng_constants_gpu;
+
+        Int pseudo_rng_seed = 0;
 };
 #endif
 

@@ -106,7 +106,7 @@ namespace
 
 template<Bool dz_constant>__global__
 void ray_tracer_kernel_bw_lw(
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count,
@@ -137,7 +137,7 @@ void ray_tracer_kernel_bw_lw(
     const Vector<Float> kn_grid_d = grid_size / kn_grid;
     const Float z_top = z_lev_bg[kbg];
 
-    Random_number_generator<Float> rng(n+bw_lw_kernel_block*bw_lw_kernel_grid*igpt);
+    Random_number_generator<Float> rng(n + rng_offset);
 
     const Float s_min = max(max(grid_size.z, grid_size.x), grid_size.y) * Float_epsilon;
     const Float s_min_bg = max(max(grid_size.x, grid_size.y), z_top) * Float_epsilon;
@@ -502,7 +502,7 @@ void launch_ray_tracer_kernel_bw_lw(
         const bool dz_constant,
         const dim3 grid,
         const dim3 block,
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count,
@@ -529,7 +529,7 @@ void launch_ray_tracer_kernel_bw_lw(
     auto launch = [&](auto kernel)
     {
         kernel<<<grid, block>>>(
-                igpt,
+                rng_offset,
                 photons_per_pixel, k_null_grid,
                 camera_count,
                 camera_shot,

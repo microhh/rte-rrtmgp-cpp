@@ -33,7 +33,7 @@ void launch_ray_tracer_kernel_bw_lw(
         const bool dz_constant,
         const dim3 grid,
         const dim3 block,
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count,
