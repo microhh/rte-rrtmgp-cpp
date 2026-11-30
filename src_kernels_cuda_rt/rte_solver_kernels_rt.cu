@@ -509,21 +509,51 @@ void lw_2stream_function(
         const Float* __restrict__ tau, const Float* __restrict__ ssa,
         const Float* __restrict__ g,
         Float* __restrict__ gamma1, Float* __restrict__ gamma2,
-        Float* __restrict__ r_dif, Float* __restrict__ t_dif)
+        Float* __restrict__ r_dif, Float* __restrict__ t_dif,
+        Float* __restrict__ abs_frac, Float* __restrict__ source_fac)
 {
+        // Diffuse reflectance and transmittance of the layer, rewritten to avoid single precision issues in optically thin layers
+        // r = gamma2*(1-e^2) / D and t = 2*k*e/D, where e=exp(-k*tau) and D = k*(1+e^2) + gamma1*(1-e^2)
+        //   1 - r - t = u [k u + (gamma1 - gamma2) (1 + e)] / D
+        //   1 + r - t = u [k u + (gamma1 + gamma2) (1 + e)] / D
         const int idx = icol + ilay*ncol;
         *gamma1 = Float(1.66) * (Float(1.) - Float(0.5) * ssa[idx] * (Float(1.) + g[idx]));
         *gamma2 = Float(1.66) * (            Float(0.5) * ssa[idx] * (Float(1.) - g[idx]));
 
-        const Float k = sqrt(max((*gamma1 - *gamma2) * (*gamma1 + *gamma2), k_min<Float>()));
-        const Float exp_minusktau = exp(-tau[idx] * k);
-        const Float exp_minus2ktau = exp_minusktau * exp_minusktau;
+        const Float gamma = *gamma1 + *gamma2;
+        const Float k = sqrt(max((*gamma1 - *gamma2) * gamma, k_min<Float>()));
 
-        const Float rt_term = Float(1.) / (k      * (Float(1.) + exp_minus2ktau) +
-                                     *gamma1 * (Float(1.) - exp_minus2ktau));
+        const Float ktau = k * tau[idx];
+        const Float u = -expm1(-ktau);
+        const Float e = Float(1.) - u;
+        const Float eplus1 = e + Float(1.);
 
-        r_dif[idx] = rt_term * *gamma2 * (Float(1.) - exp_minus2ktau);
-        t_dif[idx] = rt_term * Float(2.) * k * exp_minusktau;
+        const Float u_over_ktau = (ktau > Float(0.)) ? u / ktau : Float(1.);
+
+        const Float rt_term = Float(1.) / (k * (Float(1.) + e*e) + *gamma1 * u * eplus1);
+
+        r_dif[idx] = rt_term * *gamma2 * u * eplus1;
+        t_dif[idx] = rt_term * Float(2.) * k * e;
+
+        *abs_frac = rt_term * u * (k*u + (*gamma1 - *gamma2) * eplus1);
+
+        *source_fac = rt_term * k * u_over_ktau * (k*u + gamma * eplus1) / gamma;
+}
+
+__device__
+void lw_source_2stream_function(
+        const Float lev_source_top, const Float lev_source_bot,
+        const Float t_dif, const Float abs_frac, const Float source_fac, const Float pi,
+        Float* __restrict__ source_up, Float* __restrict__ source_dn)
+{
+        // Toon et al. (JGR 1989) Eqs 26-27, with Z = (B_bot - B_top) / (tau (gamma1 + gamma2)):
+        //   source_up = pi (Zup_top - r Zdn_top - t Zup_bot),  source_dn = pi (Zdn_bot - r Zup_bot - t Zdn_top)
+        // rewritten to prevent single precision issues:
+        //   source_up = pi [B_top (1 - r - t) + (B_bot - B_top) (source_fac - t)]
+        //   source_dn = pi [B_bot (1 - r - t) - (B_bot - B_top) (source_fac - t)]
+        const Float dB_fac = (lev_source_bot - lev_source_top) * (source_fac - t_dif);
+        *source_up = pi * (lev_source_top * abs_frac + dB_fac);
+        *source_dn = pi * (lev_source_bot * abs_frac - dB_fac);
 }
 
 
@@ -549,53 +579,46 @@ void lw_source_2stream_kernel(
             for (int ilay=0; ilay<nlay; ++ilay)
             {
 
-                Float gamma1, gamma2;
+                Float gamma1, gamma2, abs_frac, source_fac;
                 lw_2stream_function(icol, ilay,
                         ncol, nlay,
                         tau, ssa, g,
                         &gamma1, &gamma2,
-                        r_dif, t_dif);
+                        r_dif, t_dif,
+                        &abs_frac, &source_fac);
 
                 const int idx_lay  = icol + ilay*ncol;
                 const int idx_lev1 = icol + ilay*ncol;
                 const int idx_lev2 = icol + (ilay+1)*ncol;
 
-                // Toon et al. (JGR 1989) Eqs 26-27
-                const Float Z = (lev_source[idx_lev2] - lev_source[idx_lev1]) / (tau[idx_lay]*(gamma1+gamma2));
-                const Float Zup_top = Z + lev_source[idx_lev1];
-                const Float Zup_bot = Z + lev_source[idx_lev2];
-                const Float Zdn_top = -Z + lev_source[idx_lev1];
-                const Float Zdn_bot = -Z + lev_source[idx_lev2];
-
-                source_up[idx_lay] = pi * (Zup_top - r_dif[idx_lay] * Zdn_top - t_dif[idx_lay] * Zup_bot);
-                source_dn[idx_lay] = pi * (Zdn_bot - r_dif[idx_lay] * Zup_bot - t_dif[idx_lay] * Zdn_top);
+                // top_at_1: lev1 is the top of the layer, lev2 the bottom
+                lw_source_2stream_function(
+                        lev_source[idx_lev1], lev_source[idx_lev2],
+                        t_dif[idx_lay], abs_frac, source_fac, pi,
+                        &source_up[idx_lay], &source_dn[idx_lay]);
             }
         }
         else
         {
             for (int ilay=nlay-1; ilay>=0; --ilay)
             {
-                Float gamma1, gamma2;
+                Float gamma1, gamma2, abs_frac, source_fac;
                 lw_2stream_function(icol, ilay,
                         ncol, nlay,
                         tau, ssa, g,
                         &gamma1, &gamma2,
-                        r_dif, t_dif);
+                        r_dif, t_dif,
+                        &abs_frac, &source_fac);
 
                 const int idx_lay  = icol + ilay*ncol;
                 const int idx_lev1 = icol + (ilay)*ncol;
                 const int idx_lev2 = icol + (ilay+1)*ncol;
 
-                // Toon et al. (JGR 1989) Eqs 26-27
-                const Float Z = (lev_source[idx_lev1] - lev_source[idx_lev2]) / (tau[idx_lay]*(gamma1+gamma2));
-                const Float Zup_top = Z + lev_source[idx_lev2];
-                const Float Zup_bot = Z + lev_source[idx_lev1];
-                const Float Zdn_top = -Z + lev_source[idx_lev2];
-                const Float Zdn_bot = -Z + lev_source[idx_lev1];
-
-                source_up[idx_lay] = max( pi * (Zup_top - r_dif[idx_lay] * Zdn_top - t_dif[idx_lay] * Zup_bot) , Float(0.));
-                source_dn[idx_lay] = max( pi * (Zdn_bot - r_dif[idx_lay] * Zup_bot - t_dif[idx_lay] * Zdn_top) , Float(0.));
-
+                // bottom-up: lev2 is the top of the layer, lev1 the bottom
+                lw_source_2stream_function(
+                        lev_source[idx_lev2], lev_source[idx_lev1],
+                        t_dif[idx_lay], abs_frac, source_fac, pi,
+                        &source_up[idx_lay], &source_dn[idx_lay]);
             }
 
         }
