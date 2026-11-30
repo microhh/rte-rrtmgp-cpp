@@ -352,7 +352,7 @@ void interpolation_kernel(
 
             const Float loceta = eta * Float(neta-1);
             jeta[col_mix_idx] = min(int(loceta)+1, neta-1);
-            const Float feta = loceta - Float(jeta[colmix_idx] - 1);
+            const Float feta = loceta - Float(jeta[col_mix_idx] - 1);
             const Float ftemp_term = Float(1-itemp) + Float(2*itemp-1)*ftemp;
 
             // Compute interpolation fractions needed for minor species.
