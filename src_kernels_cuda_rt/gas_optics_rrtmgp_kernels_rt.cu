@@ -6,8 +6,8 @@ Float interpolate1D(const Float val,
                  const Float* __restrict__ table)
 {
     Float val0 = (val - offset)/delta;
-    Float frac = val0 - int(val0);
     int idx = min(len-1, max(1, int(val0)+1));
+    Float frac = val0 - Float(idx - 1);
     return table[idx-1] + frac * (table[idx] - table[idx-1]);
 }
 
@@ -352,7 +352,7 @@ void interpolation_kernel(
 
             const Float loceta = eta * Float(neta-1);
             jeta[col_mix_idx] = min(int(loceta)+1, neta-1);
-            const Float feta = fmod(loceta, Float(1.));
+            const Float feta = loceta - Float(jeta[colmix_idx] - 1);
             const Float ftemp_term = Float(1-itemp) + Float(2*itemp-1)*ftemp;
 
             // Compute interpolation fractions needed for minor species.
