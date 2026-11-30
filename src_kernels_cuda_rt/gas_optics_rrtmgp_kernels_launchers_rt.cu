@@ -208,7 +208,7 @@ namespace Gas_optics_rrtmgp_kernels_cuda_rt
     {
         Tuner_map& tunings = Tuner::get_map();
 
-        Float tmin = std::numeric_limits<Float>::epsilon();
+        Float tmin = std::numeric_limits<Float>::min();
 
         dim3 grid(ncol_sub, nlay, 1);
         dim3 block;

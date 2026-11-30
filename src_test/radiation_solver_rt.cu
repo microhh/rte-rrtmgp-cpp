@@ -732,7 +732,7 @@ void Radiation_solver_longwave::solve_gpu(
 
             tot_tau_out = optical_props->get_tau();
             cld_tau_out = cloud_optical_props->get_tau();
-            aer_asy_out = aerosol_optical_props->get_g();
+            aer_tau_out = aerosol_optical_props->get_tau();
 
             if (switch_lw_scattering)
             {
@@ -740,8 +740,8 @@ void Radiation_solver_longwave::solve_gpu(
                 tot_asy_out = optical_props->get_g();
                 cld_ssa_out = cloud_optical_props->get_ssa();
                 cld_asy_out = cloud_optical_props->get_g();
-                aer_tau_out = aerosol_optical_props->get_tau();
                 aer_ssa_out = aerosol_optical_props->get_ssa();
+                aer_asy_out = aerosol_optical_props->get_g();
             }
         }
 
