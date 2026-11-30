@@ -172,7 +172,7 @@ void adding_kernel(
     {
         if (top_at_1)
         {
-            const int sfc_idx_3d = icol;
+            const int sfc_idx_3d = icol + nlay*ncol;
             const int sfc_idx_2d = icol;
             albedo[sfc_idx_3d] = sfc_alb_dif[sfc_idx_2d];
             src[sfc_idx_3d] = source_sfc[sfc_idx_2d];
