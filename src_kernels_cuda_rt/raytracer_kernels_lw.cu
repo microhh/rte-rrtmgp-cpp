@@ -388,22 +388,21 @@ __global__ void ray_tracer_lw_kernel(
             const int k = grid_z_index<dz_constant>(photon.position.z, grid_d.z, z_lev, z_lut, lut_dz, lut_size, grid_cells.z);
             const int ijk = i + j*grid_cells.x + k*grid_cells.x*grid_cells.y;
 
-            // Compute probability not being absorbed and store weighted absorption probability
+            // Compute probability being absorbed and store weighted absorption probability
             const Float k_sca_tot = scat_asy[ijk].k_sca_gas + scat_asy[ijk].k_sca_cld + scat_asy[ijk].k_sca_aer;
-            const Float ssa_tot = k_sca_tot / k_ext[ijk];
-
-            const Float f_no_abs = max(Float(0.), Float(1.) - (Float(1.) - ssa_tot) * (k_ext[ijk]/k_ext_null));
+            const Float k_abs = max(Float(0.), k_ext[ijk] - k_sca_tot);
+            const Float f_abs = min(Float(1.), k_abs / k_ext_null);
 
             #ifndef NDEBUG
             if (ijk < 0 || ijk >= grid_cells.x*grid_cells.y*grid_cells.z) printf("Out of Bounds at Heating Rates %d %d %d %f %f %f  \n",i,j,k,photon.position.x,photon.position.y, photon.position.z);
             #endif
 
-            write_photon_out(&atmos_count[ijk], photon_weight*(1-f_no_abs));
+            write_photon_out(&atmos_count[ijk], photon_weight*f_abs);
 
-            total_absorbed_weight += photon_weight*(1-f_no_abs);
+            total_absorbed_weight += photon_weight*f_abs;
 
             // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
-            photon_weight *= f_no_abs;
+            photon_weight *= Float(1.) - f_abs;
             if (photon_weight < w_thres)
                 photon_weight = (rng() > photon_weight) ? Float(0.) : Float(1.);
 
@@ -411,7 +410,7 @@ __global__ void ray_tracer_lw_kernel(
             if (photon_weight > Float(0.))
             {
                 // Null collision.
-                if (rng() >= ssa_tot / (ssa_tot - Float(1.) + k_ext_null / k_ext[ijk]))
+                if (rng()*(k_ext_null - k_abs) >= k_sca_tot)
                 {
                     d_max -= dn;
                 }

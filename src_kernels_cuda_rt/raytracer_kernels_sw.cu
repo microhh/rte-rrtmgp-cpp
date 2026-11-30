@@ -378,23 +378,22 @@ void ray_tracer_kernel(
             const int k = grid_z_index<dz_constant>(photon.position.z, grid_d.z, z_lev, z_lut, lut_dz, lut_size, grid_cells.z);
             const int ijk = i + j*grid_cells.x + k*grid_cells.x*grid_cells.y;
 
-            // Compute probability not being absorbed and store weighted absorption probability
+            // Compute probability of being absorbed and store weighted absorption probability
             const Float k_sca_tot = scat_asy[ijk].k_sca_gas + scat_asy[ijk].k_sca_cld + scat_asy[ijk].k_sca_aer;
-            const Float ssa_tot = k_sca_tot / k_ext[ijk];
-
-            const Float f_no_abs = Float(1.) - (Float(1.) - ssa_tot) * (k_ext[ijk]/k_ext_null);
+            const Float k_abs = max(Float(0.), k_ext[ijk] - k_sca_tot);
+            const Float f_abs = min(Float(1.), k_abs / k_ext_null);
 
             #ifndef NDEBUG
             if (ijk < 0 || ijk >= grid_cells.x*grid_cells.y*grid_cells.z) printf("Out of Bounds at Heating Rates \n");
             #endif
 
             if (photon.kind == Photon_kind::Direct)
-                write_photon_out(&atmos_direct_count[ijk], weight*(1-f_no_abs));
+                write_photon_out(&atmos_direct_count[ijk], weight*f_abs);
             else
-                write_photon_out(&atmos_diffuse_count[ijk], weight*(1-f_no_abs));
+                write_photon_out(&atmos_diffuse_count[ijk], weight*f_abs);
 
             // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
-            weight *= f_no_abs;
+            weight *= Float(1.) - f_abs;
             if (weight < w_thres)
                 weight = (rng() > weight) ? Float(0.) : Float(1.);
 
@@ -402,7 +401,7 @@ void ray_tracer_kernel(
             if (weight > Float(0.))
             {
                 // Null collision.
-                if (rng() >= ssa_tot / (ssa_tot - Float(1.) + k_ext_null / k_ext[ijk]))
+                if (rng()*(k_ext_null - k_abs) >= k_sca_tot)
                 {
                     d_max -= dn;
                 }
