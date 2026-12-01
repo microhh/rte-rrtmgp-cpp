@@ -374,12 +374,12 @@ namespace
                 {
                     const int idx = icol + ilay*ncol + igpt*ncol*nlay;
                     const Float t = tau[idx] + tau_rayleigh[idx];
-    
-                    if (t > Float(2.) * std::numeric_limits<Float>::epsilon())
+
+                    if (t > Float(2.) * std::numeric_limits<Float>::min())
                         ssa_out[idx] = tau_rayleigh[idx] / t;
                     else
                         ssa_out[idx] = Float(0.);
-    
+
                     tau_out[idx] = t;
                 }
     }
@@ -1291,7 +1291,7 @@ void Gas_optics_rrtmgp::combine_abs_and_rayleigh(
             {
                 const Float t = tau({icol, ilay, igpt}) + tau_rayleigh({icol, ilay, igpt});
 
-                if (t > Float(2.) * std::numeric_limits<Float>::epsilon())
+                if (t > Float(2.) * std::numeric_limits<Float>::min())
                     optical_props->get_ssa()({icol, ilay, igpt}) = tau_rayleigh({icol, ilay, igpt}) / t;
                 else
                     optical_props->get_ssa()({icol, ilay, igpt}) = Float(0.);
