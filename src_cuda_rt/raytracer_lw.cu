@@ -323,7 +323,7 @@ void Raytracer_lw::trace_rays(
     else if (lw_photon_count > rt_lw_kernel_block)
     {
         photons_per_thread = 1;
-        rt_kernel_grid_size = lw_photon_count / rt_lw_kernel_grid;
+        rt_kernel_grid_size = lw_photon_count / rt_lw_kernel_block;
     }
     else
     {
@@ -364,7 +364,7 @@ void Raytracer_lw::trace_rays(
                 lut_dz, int(z_lut.size()),
                 this->qrng_vectors_gpu, this->qrng_constants_gpu);
 
-    const Float power_per_photon = Float(total_power / (photons_per_thread * rt_lw_kernel_grid * rt_lw_kernel_block));
+    const Float power_per_photon = Float(total_power / (photons_per_thread * rt_kernel_grid_size * rt_kernel_block_size));
 
     count_to_flux_2d<<<grid_2d, block_2d>>>(
             grid_cells,
