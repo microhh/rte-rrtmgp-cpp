@@ -39,26 +39,34 @@ namespace
         curandStateScrambledSobol32_t state_1;
     };
 
+    // Net exchange factor between emitting and absorbing cell with balance heuristic over both directions between emitting and absorbing cell for power-based sampling.
+    // see e.g. De Lataillade et al. (2002); Veach & Guibas (1995).
+    __device__
+    inline Float net_exchange_factor(const int src_type, const Float emitter_planck, const Float absorber_planck)
+    {
+        return (emitter_planck - absorber_planck) / (emitter_planck + absorber_planck);
+    }
+
     __device__
     inline void write_emission(
             Photon& photon,
             const int src_type,
-            const Float total_absorbed_weight,
-            Float* __restrict__ const toa_down_count,
-            Float* __restrict__ const surface_up_count,
+            const Float total_emission_weight,
+            Float* __restrict__ const tod_net_count,
+            Float* __restrict__ const surface_net_count,
             Float* __restrict__ const atmos_count)
     {
         if (src_type == 0)
         {
-            atomicAdd(&atmos_count[photon.starting_idx], Float(-1.)*total_absorbed_weight);
+            atomicAdd(&atmos_count[photon.starting_idx], Float(-1.)*total_emission_weight);
         }
         else if (src_type == 1)
         {
-            atomicAdd(&surface_up_count[photon.starting_idx], total_absorbed_weight);
+            atomicAdd(&surface_net_count[photon.starting_idx], Float(-1.)*total_emission_weight);
         }
         else // if (src_type == 2)
         {
-            atomicAdd(&toa_down_count[photon.starting_idx], total_absorbed_weight);
+            atomicAdd(&tod_net_count[photon.starting_idx], Float(-1.)*total_emission_weight);
         }
     }
 
@@ -75,11 +83,15 @@ namespace
             const Vector<Float> grid_d,
             const Vector<int> grid_cells,
             const Float* __restrict__ z_lev,
-            Float* __restrict__ const toa_down_count,
-            Float* __restrict__ const surface_up_count,
+            const Float* __restrict__ lay_source,
+            const Float* __restrict__ sfc_source,
+            const Float tod_source,
+            Float* __restrict__ const tod_net_count,
+            Float* __restrict__ const surface_net_count,
             Float* __restrict__ const atmos_count,
             Float& photon_weight,
-            Float& total_absorbed_weight,
+            Float& total_emission_weight,
+            Float& emitter_planck,
             int& src_type)
     {
         __syncwarp();
@@ -113,6 +125,7 @@ namespace
                 azi = Float(2.*M_PI)*rng();
 
                 photon.starting_idx = ij;
+                emitter_planck = sfc_source[ij];
             }
             else if (k == grid_cells.z+1) // top-of-domain
             {
@@ -123,6 +136,7 @@ namespace
                 azi = Float(2.*M_PI)*rng();
 
                 photon.starting_idx = ij;
+                emitter_planck = tod_source;
 
             }
             else
@@ -140,6 +154,7 @@ namespace
 
                 const int ijk = ij + km*grid_cells.x*grid_cells.y;
                 photon.starting_idx = ijk;
+                emitter_planck = lay_source[ijk];
             }
 
             const Float s = sqrt(Float(1.) - mu*mu + Float_epsilon);
@@ -148,7 +163,7 @@ namespace
             photon.direction.z = mu;
 
             photon_weight = Float(1.);
-            total_absorbed_weight = Float(0.);
+            total_emission_weight = Float(0.);
 
         }
     }
@@ -165,14 +180,15 @@ __global__ void ray_tracer_lw_kernel(
         const int alias_n,
         const Int qrng_gpt_offset,
         const Float* __restrict__ k_null_grid,
-        Float* __restrict__ toa_down_count,
-        Float* __restrict__ tod_up_count,
-        Float* __restrict__ surface_down_count,
-        Float* __restrict__ surface_up_count,
+        Float* __restrict__ tod_net_count,
+        Float* __restrict__ surface_net_count,
         Float* __restrict__ atmos_count,
         const Float* __restrict__ k_ext,
         const Optics_scat* __restrict__ scat_asy,
         const Float* __restrict__ surface_emis,
+        const Float* __restrict__ lay_source,
+        const Float* __restrict__ sfc_source,
+        const Float tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,
@@ -201,15 +217,16 @@ __global__ void ray_tracer_lw_kernel(
     // Set up the initial photons.
     Int photons_shot = Atomic_reduce_const;
     Float photon_weight;
-    Float total_absorbed_weight;
+    Float total_emission_weight;
+    Float emitter_planck;
     int src_type;
 
     reset_photon<dz_constant>(
             photon, photons_shot, photons_to_shoot,
             alias_prob, alias_idx, alias_n, rng, alias_qrng,
-            grid_size, grid_d, grid_cells, z_lev,
-            toa_down_count, surface_up_count, atmos_count,
-            photon_weight, total_absorbed_weight, src_type);
+            grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+            tod_net_count, surface_net_count, atmos_count,
+            photon_weight, total_emission_weight, emitter_planck, src_type);
 
     Float tau = Float(0.);
     Float d_max = Float(0.);
@@ -270,30 +287,26 @@ __global__ void ray_tracer_lw_kernel(
                 }
                 #endif
 
-                // // Add surface irradiance
-                write_photon_out(&surface_down_count[ij], photon_weight);
+                const Float net_surface_exchange = surface_emis[ij] * photon_weight * net_exchange_factor(src_type, emitter_planck, sfc_source[ij]);
 
-                // Update weights and add upward surface flux
-                const Float local_albedo = Float(1.) - surface_emis[ij];
+                write_photon_out(&surface_net_count[ij], net_surface_exchange);
 
-                total_absorbed_weight += (1-local_albedo)*photon_weight;
+                total_emission_weight += net_surface_exchange;
 
-                photon_weight *= local_albedo;
-                write_photon_out(&surface_up_count[ij], photon_weight);
-
+                photon_weight *= Float(1.) - surface_emis[ij];
 
                 if (photon_weight < w_thres)
                 {
                     if (rng() > photon_weight)
                     {
-                        write_emission(photon, src_type, total_absorbed_weight, toa_down_count, surface_up_count, atmos_count);
+                        write_emission(photon, src_type, total_emission_weight, tod_net_count, surface_net_count, atmos_count);
 
                         reset_photon<dz_constant>(
                              photon, photons_shot, photons_to_shoot,
                              alias_prob, alias_idx, alias_n, rng, alias_qrng,
-                             grid_size, grid_d, grid_cells, z_lev,
-                             toa_down_count, surface_up_count, atmos_count,
-                             photon_weight, total_absorbed_weight, src_type);
+                             grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+                             tod_net_count, surface_net_count, atmos_count,
+                             photon_weight, total_emission_weight, emitter_planck, src_type);
 
                         // Cycle the while loop, this photon is done.
                         continue;
@@ -327,19 +340,20 @@ __global__ void ray_tracer_lw_kernel(
                 if (ij < 0 || ij >=grid_cells.x*grid_cells.y) printf("Out of bounds at TOD \n");
                 #endif
 
-                write_photon_out(&tod_up_count[ij], photon_weight);
+                const Float net_tod_exchange = photon_weight * net_exchange_factor(src_type, emitter_planck, tod_source);
+                total_emission_weight += net_tod_exchange;
 
-                total_absorbed_weight += photon_weight;
+                write_emission(photon, src_type, total_emission_weight, tod_net_count, surface_net_count, atmos_count);
 
-                write_emission(photon, src_type, total_absorbed_weight, toa_down_count, surface_up_count, atmos_count);
+                write_photon_out(&tod_net_count[ij], net_tod_exchange);
 
                 reset_photon<dz_constant>(
                        photon,
                        photons_shot, photons_to_shoot,
                        alias_prob, alias_idx, alias_n, rng, alias_qrng,
-                       grid_size, grid_d, grid_cells, z_lev,
-                       toa_down_count, surface_up_count, atmos_count,
-                       photon_weight, total_absorbed_weight, src_type);
+                       grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+                       tod_net_count, surface_net_count, atmos_count,
+                       photon_weight, total_emission_weight, emitter_planck, src_type);
 
                 // Cycle the while loop, this photon is done.
                 continue;
@@ -397,9 +411,11 @@ __global__ void ray_tracer_lw_kernel(
             if (ijk < 0 || ijk >= grid_cells.x*grid_cells.y*grid_cells.z) printf("Out of Bounds at Heating Rates %d %d %d %f %f %f  \n",i,j,k,photon.position.x,photon.position.y, photon.position.z);
             #endif
 
-            write_photon_out(&atmos_count[ijk], photon_weight*f_abs);
+            const Float net_abs_exchange = photon_weight * f_abs * net_exchange_factor(src_type, emitter_planck, lay_source[ijk]);
 
-            total_absorbed_weight += photon_weight*f_abs;
+            write_photon_out(&atmos_count[ijk], net_abs_exchange);
+
+            total_emission_weight += net_abs_exchange;
 
             // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
             photon_weight *= Float(1.) - f_abs;
@@ -467,15 +483,15 @@ __global__ void ray_tracer_lw_kernel(
             else
             {
                 d_max = Float(0.);
-                write_emission(photon, src_type, total_absorbed_weight, toa_down_count, surface_up_count, atmos_count);
+                write_emission(photon, src_type, total_emission_weight, tod_net_count, surface_net_count, atmos_count);
 
                 reset_photon<dz_constant>(
                        photon,
                        photons_shot, photons_to_shoot,
                        alias_prob, alias_idx, alias_n, rng, alias_qrng,
-                       grid_size, grid_d, grid_cells, z_lev,
-                       toa_down_count, surface_up_count, atmos_count,
-                       photon_weight, total_absorbed_weight, src_type);
+                       grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+                       tod_net_count, surface_net_count, atmos_count,
+                       photon_weight, total_emission_weight, emitter_planck, src_type);
 
             }
         }
@@ -494,14 +510,15 @@ void launch_ray_tracer_lw_kernel(
         const int alias_n,
         const Int qrng_gpt_offset,
         const Float* __restrict__ k_null_grid,
-        Float* __restrict__ toa_down_count,
-        Float* __restrict__ tod_up_count,
-        Float* __restrict__ surface_down_count,
-        Float* __restrict__ surface_up_count,
+        Float* __restrict__ tod_net_count,
+        Float* __restrict__ surface_net_count,
         Float* __restrict__ atmos_count,
         const Float* __restrict__ k_ext,
         const Optics_scat* __restrict__ scat_asy,
         const Float* __restrict__ surface_emis,
+        const Float* __restrict__ lay_source,
+        const Float* __restrict__ sfc_source,
+        const Float tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,
@@ -525,13 +542,12 @@ void launch_ray_tracer_lw_kernel(
                 alias_n,
                 qrng_gpt_offset,
                 k_null_grid,
-                toa_down_count,
-                tod_up_count,
-                surface_down_count,
-                surface_up_count,
+                tod_net_count,
+                surface_net_count,
                 atmos_count,
                 k_ext, scat_asy,
                 surface_emis,
+                lay_source, sfc_source, tod_source,
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev, kn_z_lev, z_lut, kn_z_lut,
                 lut_dz, lut_size,

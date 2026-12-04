@@ -144,10 +144,11 @@ namespace
     }
 
     __global__
-    void count_to_flux_2d(
-            const Vector<int> grid_cells, const Float power_per_photon,
-            const Float* __restrict__ count_1, const Float* __restrict__ count_2, const Float* __restrict__ count_3, const Float* __restrict__ count_4,
-            Float* __restrict__ flux_1, Float* __restrict__ flux_2, Float* __restrict__ flux_3, Float* __restrict__ flux_4)
+    void count_to_flux_tod(
+            const Vector<int> grid_cells,
+            const Float power_per_photon, const Float tod_inc_flx,
+            const Float* __restrict__ count,
+            Float* __restrict__ flux_dn, Float* __restrict__ flux_up)
     {
         const int icol_x = blockIdx.x*blockDim.x + threadIdx.x;
         const int icol_y = blockIdx.y*blockDim.y + threadIdx.y;
@@ -155,10 +156,31 @@ namespace
         if ( (icol_x < grid_cells.x) && (icol_y < grid_cells.y) )
         {
             const int idx = icol_x + icol_y*grid_cells.x;
-            flux_1[idx] += count_1[idx] * power_per_photon;
-            flux_2[idx] += count_2[idx] * power_per_photon;
-            flux_3[idx] += count_3[idx] * power_per_photon;
-            flux_4[idx] += count_4[idx] * power_per_photon;
+
+            flux_dn[idx] += tod_inc_flx;
+            flux_up[idx] += tod_inc_flx + count[idx] * power_per_photon;
+        }
+    }
+
+    __global__
+    void count_to_flux_sfc(
+            const Vector<int> grid_cells, const Float power_per_photon,
+            const Float* __restrict__ count,
+            const Float* __restrict__ sfc_source, const Float* __restrict__ emis_sfc,
+            Float* __restrict__ flux_dn, Float* __restrict__ flux_up)
+    {
+        const int icol_x = blockIdx.x*blockDim.x + threadIdx.x;
+        const int icol_y = blockIdx.y*blockDim.y + threadIdx.y;
+
+        if ( (icol_x < grid_cells.x) && (icol_y < grid_cells.y) )
+        {
+            const int idx = icol_x + icol_y*grid_cells.x;
+
+            const Float emis = emis_sfc[idx];
+
+            const Float flux_dn_tmp = M_PI * sfc_source[idx] + count[idx] * power_per_photon / emis;
+            flux_dn[idx] += flux_dn_tmp;
+            flux_up[idx] += emis * M_PI * sfc_source[idx] + (Float(1.) - emis) * flux_dn_tmp;
         }
     }
 
@@ -297,16 +319,12 @@ void Raytracer_lw::trace_rays(
             k_ext.ptr(), k_null_grid.ptr());
 
     // initialise output arrays and set to 0
-    Array_gpu<Float,2> tod_dn_count({grid_cells.x, grid_cells.y});
-    Array_gpu<Float,2> tod_up_count({grid_cells.x, grid_cells.y});
-    Array_gpu<Float,2> surface_dn_count({grid_cells.x, grid_cells.y});
-    Array_gpu<Float,2> surface_up_count({grid_cells.x, grid_cells.y});
+    Array_gpu<Float,2> tod_net_count({grid_cells.x, grid_cells.y});
+    Array_gpu<Float,2> surface_net_count({grid_cells.x, grid_cells.y});
     Array_gpu<Float,3> atmos_count({grid_cells.x, grid_cells.y, grid_cells.z});
 
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, tod_dn_count.ptr());
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, tod_up_count.ptr());
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, surface_dn_count.ptr());
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, surface_up_count.ptr());
+    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, tod_net_count.ptr());
+    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, surface_net_count.ptr());
     Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, grid_cells.z, atmos_count.ptr());
 
     // domain sizes
@@ -342,6 +360,8 @@ void Raytracer_lw::trace_rays(
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);
 
+    const Float tod_source = tod_inc_flx / Float(M_PI);
+
     launch_ray_tracer_lw_kernel(
                 switch_independent_column, dz_constant,
                 grid, block,
@@ -352,13 +372,12 @@ void Raytracer_lw::trace_rays(
                 n_alias,
                 qrng_gpt_offset,
                 k_null_grid.ptr(),
-                tod_dn_count.ptr(),
-                tod_up_count.ptr(),
-                surface_dn_count.ptr(),
-                surface_up_count.ptr(),
+                tod_net_count.ptr(),
+                surface_net_count.ptr(),
                 atmos_count.ptr(),
                 k_ext.ptr(), scat_asy.ptr(),
                 emis_sfc.ptr(),
+                lay_source.ptr(), sfc_source.ptr(), tod_source,
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev.ptr(), kn_z_lev.ptr(), z_lut.ptr(), kn_z_lut.ptr(),
                 lut_dz, int(z_lut.size()),
@@ -366,17 +385,22 @@ void Raytracer_lw::trace_rays(
 
     const Float power_per_photon = Float(total_power / (photons_per_thread * rt_kernel_grid_size * rt_kernel_block_size));
 
-    count_to_flux_2d<<<grid_2d, block_2d>>>(
+    count_to_flux_sfc<<<grid_2d, block_2d>>>(
             grid_cells,
             power_per_photon,
-            tod_dn_count.ptr(),
-            tod_up_count.ptr(),
-            surface_dn_count.ptr(),
-            surface_up_count.ptr(),
-            flux_tod_dn.ptr(),
-            flux_tod_up.ptr(),
+            surface_net_count.ptr(),
+            sfc_source.ptr(),
+            emis_sfc.ptr(),
             flux_sfc_dn.ptr(),
             flux_sfc_up.ptr());
+
+    count_to_flux_tod<<<grid_2d, block_2d>>>(
+            grid_cells,
+            power_per_photon,
+            tod_inc_flx,
+            tod_net_count.ptr(),
+            flux_tod_dn.ptr(),
+            flux_tod_up.ptr());
 
     count_to_flux_3d<<<grid_3d, block_3d>>>(
             grid_cells, z_lev.ptr(),
