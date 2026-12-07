@@ -548,6 +548,7 @@ void solve_radiation(int argc, char** argv)
             lw_rt_flux_abs.set_dims({nx, ny, n_z_in});
 
             Raytracer_lw raytracer_lw;
+            raytracer_lw.set_pseudo_rng_seed(get_ini_value<Int>(settings, "longwave", "pseudo_rng_seed", Int(0)));
             const Vector<int> grid_cells = {nx, ny, n_z_in};
 
             const Float lw_flux_tod = bg_profile_present ? lw_pp_flux_dn({1, grid_cells.z+1}) : Float(0.);
@@ -686,6 +687,7 @@ void solve_radiation(int argc, char** argv)
             sw_rt_flux_abs_dif.set_dims({nx, ny, nz});
 
             Raytracer raytracer;
+            raytracer.set_pseudo_rng_seed(get_ini_value<Int>(settings, "shortwave", "pseudo_rng_seed", Int(0)));
             const Vector<int> grid_cells = {nx, ny, nz};
 
             // Solve the radiation.
@@ -782,6 +784,7 @@ void solve_radiation(int argc, char** argv)
     if (switch_bw_raytracing)
     {
         Raytracer_bw_sw raytracer_bw_sw;
+        raytracer_bw_sw.set_pseudo_rng_seed(get_ini_value<Int>(settings, "backward", "sw_pseudo_rng_seed", Int(0)));
         const Vector<int> grid_cells = {nx, ny, n_z_in};
 
         Array_gpu<Float,1> z_lev_g(z_lev);
