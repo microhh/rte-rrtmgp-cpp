@@ -762,7 +762,7 @@ void ray_tracer_kernel_bw_sw(
 
                     // Compute probability not being absorbed and store weighted absorption probability
                     const Float k_sca_tot = scat_asy[ijk].k_sca_gas + scat_asy[ijk].k_sca_cld + scat_asy[ijk].k_sca_aer;
-                    const Float ssa_tot = k_sca_tot / k_ext[ijk];
+                    const Float ssa_tot = (k_ext[ijk] > Float(0.)) ? k_sca_tot / k_ext[ijk] : Float(0.);
                     const Float f_no_abs = Float(1.) - (Float(1.) - ssa_tot) * (k_ext[ijk]/k_ext_null);
 
                     // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
