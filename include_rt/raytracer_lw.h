@@ -52,7 +52,7 @@ class Raytracer_lw
                 Array_gpu<Float,2>& flux_sfc_up,
                 Array_gpu<Float,3>& flux_abs);
 
-        void set_pseudo_rng_seed(const Int seed) { this->pseudo_rng_seed = seed; }
+        void set_pseudo_rng_seed(const Int seed);
 
     private:
         curandDirectionVectors32_t* qrng_vectors_gpu;
