@@ -365,7 +365,7 @@ void Raytracer::trace_rays(
 
     Array_gpu<Float,3> k_null_grid({kn_grid.x, kn_grid.y, kn_grid.z});
     //const Float k_ext_null_min = Float(1e-3);
-    const Float k_ext_null_min = FLoat(0.);
+    const Float k_ext_null_min = Float(0.);
 
     create_knull_grid<<<grid_kn, block_kn>>>(
             grid_cells, k_ext_null_min,
