@@ -1,5 +1,6 @@
 #include <curand_kernel.h>
 #include <limits>
+#include <random>
 
 #include "raytracer_sw.h"
 #include "array.h"
@@ -270,6 +271,27 @@ namespace
     }
 }
 
+
+void Raytracer::set_pseudo_rng_seed(const Int seed)
+{
+    this->pseudo_rng_seed = seed;
+
+    if (seed != 0)
+    {
+        // Random digital shift of Sobol start positions if seed != 0 (see e.g. Kollig & Keller, 2002)
+        unsigned int* qrng_constants;
+        curandGetScrambleConstants32(&qrng_constants);
+
+        std::mt19937_64 rng(seed);
+
+        unsigned int qrng_constants_0 = qrng_constants[0] ^ static_cast<unsigned int>(rng());
+        unsigned int qrng_constants_1 = qrng_constants[1] ^ static_cast<unsigned int>(rng());
+
+        unsigned int new_qrng_constants[2] = {qrng_constants_0, qrng_constants_1};
+
+        copy_to_gpu(this->qrng_constants_gpu, new_qrng_constants, 2);
+    }
+}
 
 void Raytracer::trace_rays(
         const int igpt,
