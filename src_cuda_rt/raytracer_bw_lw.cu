@@ -41,13 +41,13 @@ namespace
             const Float fz = Float(grid_cells.z) / Float(kn_grid.z);
 
             const int x0 = grid_x*fx;
-            const int x1 = min(grid_cells.x-1, int(floor((grid_x+1)*fx)));
+            const int x1 = min(grid_cells.x-1, int(ceil((grid_x+1)*fx)) - 1);
 
             const int y0 = grid_y*fy;
-            const int y1 = min(grid_cells.y-1, int(floor((grid_y+1)*fy)));
+            const int y1 = min(grid_cells.y-1, int(ceil((grid_y+1)*fy)) - 1);
 
             const int z0 = grid_z*fz;
-            const int z1 = min(grid_cells.z-1, int(floor((grid_z+1)*fz)));
+            const int z1 = min(grid_cells.z-1, int(ceil((grid_z+1)*fz)) - 1);
 
             const int ijk_grid = grid_x + grid_y*kn_grid.x + grid_z*kn_grid.y*kn_grid.x;
             Float k_null_min = Float(1e15); // just a ridicilously high value
