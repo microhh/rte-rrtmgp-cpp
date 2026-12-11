@@ -529,7 +529,7 @@ void Raytracer_bw_sw::trace_rays_xyz(
 
     dim3 grid{bw_sw_kernel_grid}, block{bw_sw_kernel_block};
 
-    const Int rng_offset = Int(igpt-1)*bw_sw_kernel_grid*bw_sw_kernel_block + (this->pseudo_rng_seed << 32);
+    const Int rng_offset = Int(igpt-1)*bw_sw_kernel_grid*bw_sw_kernel_block + (this->rng_seed << 32);
 
     const int mie_cdf_table_size = mie_cdf.size();
     const int mie_phase_table_size = mie_phase_ang.size();
@@ -718,7 +718,7 @@ void Raytracer_bw_sw::trace_rays(
 
     dim3 grid{bw_sw_kernel_grid}, block{bw_sw_kernel_block};
 
-    const Int rng_offset = Int(igpt-1)*bw_sw_kernel_grid*bw_sw_kernel_block + (this->pseudo_rng_seed << 32);
+    const Int rng_offset = Int(igpt-1)*bw_sw_kernel_grid*bw_sw_kernel_block + (this->rng_seed << 32);
 
     const int mie_cdf_table_size = mie_cdf.size();
     const int mie_phase_table_size = mie_phase_ang.size();

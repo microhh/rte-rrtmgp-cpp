@@ -291,7 +291,7 @@ void Raytracer_bw_lw::trace_rays(
 
     dim3 grid{bw_lw_kernel_grid}, block{bw_lw_kernel_block};
 
-    const Int rng_offset = Int(igpt-1)*bw_lw_kernel_grid*bw_lw_kernel_block + (this->pseudo_rng_seed << 32);
+    const Int rng_offset = Int(igpt-1)*bw_lw_kernel_grid*bw_lw_kernel_block + (this->rng_seed << 32);
 
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);

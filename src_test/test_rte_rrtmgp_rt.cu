@@ -749,7 +749,7 @@ void solve_radiation(int argc, char** argv)
         // Initialize the solver.
         Status::print_message("Initializing the longwave solver.");
         Radiation_solver_longwave rad_lw(gas_concs_gpu, "coefficients_lw.nc", "cloud_coefficients_lw.nc", "aerosol_optics_lw.nc");
-        rad_lw.set_pseudo_rng_seed(get_ini_value<Int>(settings, "longwave", "pseudo_rng_seed", Int(0)));
+        rad_lw.set_rng_seed(get_ini_value<Int>(settings, "longwave", "rng_seed", Int(0)));
 
         // Create output arrays.
         Array_gpu<Float,2> lw_tau_tot;
@@ -999,7 +999,7 @@ void solve_radiation(int argc, char** argv)
         Status::print_message("Initializing the shortwave solver.");
 
         Radiation_solver_shortwave rad_sw(gas_concs_gpu, "coefficients_sw.nc", "cloud_coefficients_sw.nc", "aerosol_optics_sw.nc");
-        rad_sw.set_pseudo_rng_seed(get_ini_value<Int>(settings, "shortwave", "pseudo_rng_seed", Int(0)));
+        rad_sw.set_rng_seed(get_ini_value<Int>(settings, "shortwave", "rng_seed", Int(0)));
 
         Array<Float,1> tsi_scaling({n_col});
         if (input_nc.variable_exists("tsi"))
@@ -1267,7 +1267,7 @@ void solve_radiation(int argc, char** argv)
         Status::print_message("Initializing the shortwave backward solver.");
 
         Radiation_solver_bw_shortwave rad_sw(gas_concs_gpu, "coefficients_sw.nc", "cloud_coefficients_sw.nc","aerosol_optics_sw.nc");
-        rad_sw.set_pseudo_rng_seed(get_ini_value<Int>(settings, "backward", "sw_pseudo_rng_seed", Int(0)));
+        rad_sw.set_rng_seed(get_ini_value<Int>(settings, "backward", "sw_rng_seed", Int(0)));
 
         // Read the boundary conditions.
         const int n_bnd_sw = rad_sw.get_n_bnd_gpu();
@@ -1517,7 +1517,7 @@ void solve_radiation(int argc, char** argv)
         Status::print_message("Initializing the longwave backward solver.");
 
         Radiation_solver_bw_longwave rad_lw(gas_concs_gpu, "coefficients_lw.nc", "cloud_coefficients_lw.nc", "aerosol_optics_lw.nc");
-        rad_lw.set_pseudo_rng_seed(get_ini_value<Int>(settings, "backward", "lw_pseudo_rng_seed", Int(0)));
+        rad_lw.set_rng_seed(get_ini_value<Int>(settings, "backward", "lw_rng_seed", Int(0)));
 
         Array_gpu<Float,2> lw_radiance({camera.nx, camera.ny});
 

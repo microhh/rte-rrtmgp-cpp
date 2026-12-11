@@ -51,10 +51,10 @@ class Raytracer_bw_lw
                 const Array_gpu<Float,2>& flux_camera,
                 Array_gpu<Float,2>& radiance);
 
-        void set_pseudo_rng_seed(const Int seed) { this->pseudo_rng_seed = seed; }
+        void set_rng_seed(const Int seed) { this->rng_seed = seed; }
 
     private:
-        Int pseudo_rng_seed = 0;
+        Int rng_seed = 0;
 };
 #endif
 

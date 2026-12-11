@@ -126,10 +126,10 @@ class Raytracer_bw_sw
                 Array_gpu<Float,2>& dist_cam,
                 Array_gpu<Float,2>& zen_cam);
 
-        void set_pseudo_rng_seed(const Int seed) { this->pseudo_rng_seed = seed; }
+        void set_rng_seed(const Int seed) { this->rng_seed = seed; }
 
     private:
-        Int pseudo_rng_seed = 0;
+        Int rng_seed = 0;
 };
 #endif
 

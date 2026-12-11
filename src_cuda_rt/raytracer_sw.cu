@@ -272,9 +272,9 @@ namespace
 }
 
 
-void Raytracer::set_pseudo_rng_seed(const Int seed)
+void Raytracer::set_rng_seed(const Int seed)
 {
-    this->pseudo_rng_seed = seed;
+    this->rng_seed = seed;
 
     if (seed != 0)
     {
@@ -452,7 +452,7 @@ void Raytracer::trace_rays(
 
     const int mie_table_size = mie_cdf.size();
 
-    const Int rng_gpt_offset = (igpt-1) * rt_kernel_grid_size * rt_kernel_block_size + (this->pseudo_rng_seed << 32);
+    const Int rng_gpt_offset = (igpt-1) * rt_kernel_grid_size * rt_kernel_block_size + (this->rng_seed << 32);
 
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);
