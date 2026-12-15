@@ -33,6 +33,13 @@ namespace
         return Float(1.)/(Float(4.)*M_PI) * (1-g*g) / (denom*sqrt(denom));
     }
 
+    __device__
+    inline bool sun_cone(const Vector<Float>& d, const Vector<Float>& s)
+    {
+        const Vector<Float> dxs = cross(d, s);
+        return (dot(d, s) > Float(0.)) && (dot(dxs, dxs) < sin2_half_angle);
+    }
+
     template<Bool dz_constant> __device__
     Float transmission_direct_sun(
             Photon photon,
@@ -263,7 +270,7 @@ namespace
             if (photon.position.z > z_lev_bg[i]) bg_idx = i;
         }
 
-        if ( (dot(photon.direction, sun_direction) > cos_half_angle) )
+        if (sun_cone(photon.direction, sun_direction))
         {
             const Float trans_sun = transmission_direct_sun<dz_constant>(photon,n,rng,sun_direction,
                                        k_null_grid,k_ext,
@@ -313,7 +320,7 @@ namespace
         }
         else if (kind == Phase_kind::Specular)
         {
-            return (dot( specular(photon.direction, normal) , sun_direction) > cos_half_angle) ? Float(1.) : Float(0.);
+            return sun_cone(specular(photon.direction, normal), sun_direction) ? Float(1.) : Float(0.);
         }
     }
 }

@@ -600,6 +600,8 @@ void Radiation_solver_bw_longwave::solve_gpu(
             }
 
             Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(n_col, n_lay, optical_props->get_tau().ptr());
+            Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(n_col, n_lay, optical_props->get_ssa().ptr());
+            Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(n_col, n_lay, optical_props->get_g().ptr());
 
             constexpr int n_col_block = 1<<14; // 2^14
 
