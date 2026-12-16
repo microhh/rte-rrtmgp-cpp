@@ -284,11 +284,9 @@ void solve_radiation(int argc, char** argv)
         source_lay = std::move(input_nc.get_variable<Float>("source_lay", {nlay, ny, nx}));
         source_sfc = std::move(input_nc.get_variable<Float>("source_sfc", {ny, nx}));
 
-        if (switch_lw_plane_parallel)
-        {
-            source_lev.set_dims({ncol, nlev});
-            source_lev = std::move(input_nc.get_variable<Float>("source_lev", {nlev, ny, nx}));
-        }
+        // Level sources: used by the plane-parallel solver and the ray tracer (source linear in z between levels).
+        source_lev.set_dims({ncol, nlev});
+        source_lev = std::move(input_nc.get_variable<Float>("source_lev", {nlev, ny, nx}));
     }
 
     // read albedo, solar angles, and top-of-domain fluxes
@@ -585,7 +583,7 @@ void solve_radiation(int argc, char** argv)
                    lw_tau_aer_g,
                    lw_ssa_aer_g,
                    lw_asy_aer_g,
-                   source_lay_g,
+                   source_lev_g,
                    source_sfc_g,
                    emis_sfc_g,
                    lw_flux_tod,

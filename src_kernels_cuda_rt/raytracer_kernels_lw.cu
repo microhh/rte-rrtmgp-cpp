@@ -83,7 +83,7 @@ namespace
             const Vector<Float> grid_d,
             const Vector<int> grid_cells,
             const Float* __restrict__ z_lev,
-            const Float* __restrict__ lay_source,
+            const Float* __restrict__ lev_source,
             const Float* __restrict__ sfc_source,
             const Float tod_source,
             Float* __restrict__ const tod_net_count,
@@ -143,18 +143,23 @@ namespace
             {
                 src_type = 0;
 
+                const int n_col = grid_cells.x*grid_cells.y;
+
                 const int km = k - 1;
-                if constexpr (dz_constant)
-                    photon.position.z = (km + rng()) * grid_d.z;
-                else
-                    photon.position.z = z_lev[km] + rng() * (z_lev[km+1] - z_lev[km]);
+                const int ijkm = ij + km*n_col;
+
+                const Float src_bot = lev_source[ijkm];
+                const Float src_top = lev_source[ijkm + n_col];
+                const Float r = rng();
+                const Float f_z = r * (src_bot + src_top) / (src_bot + sqrt(src_bot*src_bot + r*(src_top*src_top - src_bot*src_bot)));
+
+                photon.position.z = z_lev[km] + f_z * (z_lev[km+1] - z_lev[km]);
+                emitter_planck = src_bot + f_z * (src_top - src_bot);
 
                 mu = rng()*Float(2.) - Float(1.);
                 azi = Float(2.*M_PI)*rng();
 
-                const int ijk = ij + km*grid_cells.x*grid_cells.y;
-                photon.starting_idx = ijk;
-                emitter_planck = lay_source[ijk];
+                photon.starting_idx = ijkm;
             }
 
             const Float s = sqrt(Float(1.) - mu*mu + Float_epsilon);
@@ -186,7 +191,7 @@ __global__ void ray_tracer_lw_kernel(
         const Float* __restrict__ k_ext,
         const Optics_scat* __restrict__ scat_asy,
         const Float* __restrict__ surface_emis,
-        const Float* __restrict__ lay_source,
+        const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
         const Float tod_source,
         const Vector<Float> grid_size,
@@ -206,6 +211,7 @@ __global__ void ray_tracer_lw_kernel(
 
     const int n = blockDim.x * blockIdx.x + threadIdx.x;
 
+
     Photon photon;
 
     // todo, different random seed per g-point
@@ -213,6 +219,8 @@ __global__ void ray_tracer_lw_kernel(
     Quasi_random_number_generator_2d alias_qrng(qrng_vectors, qrng_constants, n*photons_to_shoot + qrng_gpt_offset);
 
     const Float s_min = max(grid_size.z, max(grid_size.y, grid_size.x)) * Float_epsilon;
+
+    const int n_col = grid_cells.x*grid_cells.y;
 
     // Set up the initial photons.
     Int photons_shot = Atomic_reduce_const;
@@ -224,7 +232,7 @@ __global__ void ray_tracer_lw_kernel(
     reset_photon<dz_constant>(
             photon, photons_shot, photons_to_shoot,
             alias_prob, alias_idx, alias_n, rng, alias_qrng,
-            grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+            grid_size, grid_d, grid_cells, z_lev, lev_source, sfc_source, tod_source,
             tod_net_count, surface_net_count, atmos_count,
             photon_weight, total_emission_weight, emitter_planck, src_type);
 
@@ -304,7 +312,7 @@ __global__ void ray_tracer_lw_kernel(
                         reset_photon<dz_constant>(
                              photon, photons_shot, photons_to_shoot,
                              alias_prob, alias_idx, alias_n, rng, alias_qrng,
-                             grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+                             grid_size, grid_d, grid_cells, z_lev, lev_source, sfc_source, tod_source,
                              tod_net_count, surface_net_count, atmos_count,
                              photon_weight, total_emission_weight, emitter_planck, src_type);
 
@@ -351,7 +359,7 @@ __global__ void ray_tracer_lw_kernel(
                        photon,
                        photons_shot, photons_to_shoot,
                        alias_prob, alias_idx, alias_n, rng, alias_qrng,
-                       grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+                       grid_size, grid_d, grid_cells, z_lev, lev_source, sfc_source, tod_source,
                        tod_net_count, surface_net_count, atmos_count,
                        photon_weight, total_emission_weight, emitter_planck, src_type);
 
@@ -400,7 +408,7 @@ __global__ void ray_tracer_lw_kernel(
             const int i = float_to_int(photon.position.x, grid_d.x, grid_cells.x);
             const int j = float_to_int(photon.position.y, grid_d.y, grid_cells.y);
             const int k = grid_z_index<dz_constant>(photon.position.z, grid_d.z, z_lev, z_lut, lut_dz, lut_size, grid_cells.z);
-            const int ijk = i + j*grid_cells.x + k*grid_cells.x*grid_cells.y;
+            const int ijk = i + j*grid_cells.x + k*n_col;
 
             // Compute probability being absorbed and store weighted absorption probability
             const Float k_sca_tot = scat_asy[ijk].k_sca_gas + scat_asy[ijk].k_sca_cld + scat_asy[ijk].k_sca_aer;
@@ -411,7 +419,12 @@ __global__ void ray_tracer_lw_kernel(
             if (ijk < 0 || ijk >= grid_cells.x*grid_cells.y*grid_cells.z) printf("Out of Bounds at Heating Rates %d %d %d %f %f %f  \n",i,j,k,photon.position.x,photon.position.y, photon.position.z);
             #endif
 
-            const Float net_abs_exchange = photon_weight * f_abs * net_exchange_factor(src_type, emitter_planck, lay_source[ijk]);
+            const Float src_bot = lev_source[ijk];
+            const Float src_top = lev_source[ijk + n_col];
+            const Float f_z = (photon.position.z - z_lev[k]) / (z_lev[k+1] - z_lev[k]);
+            const Float absorber_planck = src_bot + f_z * (src_top - src_bot);
+
+            const Float net_abs_exchange = photon_weight * f_abs * net_exchange_factor(src_type, emitter_planck, absorber_planck);
 
             write_photon_out(&atmos_count[ijk], net_abs_exchange);
 
@@ -489,7 +502,7 @@ __global__ void ray_tracer_lw_kernel(
                        photon,
                        photons_shot, photons_to_shoot,
                        alias_prob, alias_idx, alias_n, rng, alias_qrng,
-                       grid_size, grid_d, grid_cells, z_lev, lay_source, sfc_source, tod_source,
+                       grid_size, grid_d, grid_cells, z_lev, lev_source, sfc_source, tod_source,
                        tod_net_count, surface_net_count, atmos_count,
                        photon_weight, total_emission_weight, emitter_planck, src_type);
 
@@ -516,7 +529,7 @@ void launch_ray_tracer_lw_kernel(
         const Float* __restrict__ k_ext,
         const Optics_scat* __restrict__ scat_asy,
         const Float* __restrict__ surface_emis,
-        const Float* __restrict__ lay_source,
+        const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
         const Float tod_source,
         const Vector<Float> grid_size,
@@ -547,7 +560,7 @@ void launch_ray_tracer_lw_kernel(
                 atmos_count,
                 k_ext, scat_asy,
                 surface_emis,
-                lay_source, sfc_source, tod_source,
+                lev_source, sfc_source, tod_source,
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev, kn_z_lev, z_lut, kn_z_lut,
                 lut_dz, lut_size,

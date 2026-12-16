@@ -44,7 +44,8 @@ namespace
     void get_emitted_power(
             const Vector<int> grid_cells,
             const Float* __restrict__ tau_tot, const Float* __restrict__ ssa_tot,
-            const Float* __restrict__ lay_source, const Float* __restrict__ sfc_source,
+            const Float* __restrict__ lev_source,
+            const Float* __restrict__ sfc_source,
             const Float* __restrict__ emis_sfc, const Float tod_inc_flx,
             Float* __restrict__ emitted_power)
     {
@@ -56,7 +57,10 @@ namespace
         {
             const int idx_3d_in = ix + iy*grid_cells.x + iz*grid_cells.x*grid_cells.y;
             const int idx_3d_out = idx_3d_in + grid_cells.x*grid_cells.y;
-            emitted_power[idx_3d_out] = Float(4.) * M_PI * tau_tot[idx_3d_in] * lay_source[idx_3d_in] * (Float(1.) - ssa_tot[idx_3d_in]);
+
+            const int n_col = grid_cells.x*grid_cells.y;
+            const Float mean_source = Float(0.5) * (lev_source[idx_3d_in] + lev_source[idx_3d_in + n_col]);
+            emitted_power[idx_3d_out] = Float(4. * M_PI) * tau_tot[idx_3d_in] * mean_source * (Float(1.) - ssa_tot[idx_3d_in]);
 
             if (iz == 0)
             {
@@ -239,7 +243,7 @@ void Raytracer_lw::trace_rays(
         const Array_gpu<Float,2>& tau_aeros,
         const Array_gpu<Float,2>& ssa_aeros,
         const Array_gpu<Float,2>& asy_aeros,
-        const Array_gpu<Float,2>& lay_source,
+        const Array_gpu<Float,2>& lev_source,
         const Array_gpu<Float,1>& sfc_source,
         const Array_gpu<Float,2>& emis_sfc,
         const Float tod_inc_flx,
@@ -287,7 +291,7 @@ void Raytracer_lw::trace_rays(
 
     get_emitted_power<<<grid_pwr, block_pwr>>>(
             grid_cells,
-            tau_total.ptr(), ssa_total.ptr(), lay_source.ptr(),
+            tau_total.ptr(), ssa_total.ptr(), lev_source.ptr(),
             sfc_source.ptr(), emis_sfc.ptr(), tod_inc_flx,
             emitted_power.ptr());
 
@@ -378,7 +382,7 @@ void Raytracer_lw::trace_rays(
                 atmos_count.ptr(),
                 k_ext.ptr(), scat_asy.ptr(),
                 emis_sfc.ptr(),
-                lay_source.ptr(), sfc_source.ptr(), tod_source,
+                lev_source.ptr(), sfc_source.ptr(), tod_source,
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev.ptr(), kn_z_lev.ptr(), z_lut.ptr(), kn_z_lut.ptr(),
                 lut_dz, int(z_lut.size()),

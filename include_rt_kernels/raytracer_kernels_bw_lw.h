@@ -43,7 +43,7 @@ void launch_ray_tracer_kernel_bw_lw(
         const Float* __restrict__ k_ext_bg, const Optics_scat* __restrict__ scat_asy_bg,
         const Float* __restrict__ z_lev_bg,
         const Float* __restrict__ sfc_source,
-        const Float* __restrict__ lay_source,
+        const Float* __restrict__ lev_source,
         const Float* __restrict__ surface_emis,
         const Float tod_incoming_flux,
         const Vector<Float> grid_size, const Vector<Float> grid_d,
