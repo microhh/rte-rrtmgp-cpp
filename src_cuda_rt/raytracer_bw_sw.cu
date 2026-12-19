@@ -488,9 +488,10 @@ void Raytracer_bw_sw::trace_rays_xyz(
             k_ext.ptr(), k_null_grid.ptr());
 
     // TOA-TOD profile (at x=0, y=0)
-    const int nbg = nlay-grid_cells.z;
+    const int nbg = std::max(1, nlay-grid_cells.z);
+    const bool bg_present = nbg > 0;
     Array_gpu<Float,1> k_ext_bg({nbg});
-    Array_gpu<Optics_scat,1> ssa_asy_bg({nbg});
+    Array_gpu<Optics_scat,1> ssa_asy_bg({nbg)});
     Array_gpu<Float,1> z_lev_bg({nbg+1});
 
     const int block_1d_z = 16;
@@ -539,7 +540,7 @@ void Raytracer_bw_sw::trace_rays_xyz(
 
     const Bool do_diffuse = f_diffuse>Float(0.);
     launch_ray_tracer_kernel_bw_sw(
-            do_diffuse, dz_constant,
+            do_diffuse, dz_constant, bg_present,
             grid, block, (nbg+1)*sizeof(Float)+ sizeof(Float)*(mie_cdf_table_size+mie_phase_table_size),
             rng_offset,
             photons_per_pixel, k_null_grid.ptr(),
@@ -679,7 +680,8 @@ void Raytracer_bw_sw::trace_rays(
             k_ext.ptr(), k_null_grid.ptr());
 
     // TOA-TOD profile (at x=0, y=0)
-    const int nbg = nlay - grid_cells.z;
+    const int nbg = std::max(1, nlay - grid_cells.z);
+    const bool bg_present = nbg > 0;
     Array_gpu<Float,1> k_ext_bg({nbg});
     Array_gpu<Optics_scat,1> ssa_asy_bg({nbg});
     Array_gpu<Float,1> z_lev_bg({nbg+1});
@@ -728,7 +730,7 @@ void Raytracer_bw_sw::trace_rays(
 
     const Bool do_diffuse = f_diffuse>Float(0.);
     launch_ray_tracer_kernel_bw_sw(
-            do_diffuse, dz_constant,
+            do_diffuse, dz_constant, bg_present,
             grid, block, (nbg+1)*sizeof(Float)+ sizeof(Float)*(mie_cdf_table_size+mie_phase_table_size),
             rng_offset,
             photons_per_pixel, k_null_grid.ptr(),

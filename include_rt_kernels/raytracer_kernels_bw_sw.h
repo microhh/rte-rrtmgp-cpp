@@ -39,6 +39,7 @@ constexpr Float sun_hemisphere_sa_fraction = Float(1.0822393359255502e-05);
 void launch_ray_tracer_kernel_bw_sw(
         const bool tod_diffuse,
         const bool dz_constant,
+        const bool bg_present,
         const dim3 grid,
         const dim3 block,
         const size_t shared_mem_bytes,
