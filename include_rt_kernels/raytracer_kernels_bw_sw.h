@@ -28,6 +28,7 @@ constexpr int bw_sw_kernel_grid = 256;
 
 // sun has a half angle of .266 degrees
 constexpr Float cos_half_angle = Float(0.9999891776066407); // cos(half_angle);
+constexpr Float sin2_half_angle = Float(2.164466959431298e-05); // sin(half_angle)^
 constexpr Float sun_solid_angle = Float(6.799910294339209e-05); // 2.*M_PI*(1-cos_half_angle);
 constexpr Float sun_solid_angle_reciprocal = Float(14706.07635563193);
 constexpr Float sun_hemisphere_sa_fraction = Float(1.0822393359255502e-05);
@@ -41,7 +42,7 @@ void launch_ray_tracer_kernel_bw_sw(
         const dim3 grid,
         const dim3 block,
         const size_t shared_mem_bytes,
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count_direct,

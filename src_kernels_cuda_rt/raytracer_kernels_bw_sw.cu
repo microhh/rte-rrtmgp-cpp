@@ -33,6 +33,13 @@ namespace
         return Float(1.)/(Float(4.)*M_PI) * (1-g*g) / (denom*sqrt(denom));
     }
 
+    __device__
+    inline bool sun_cone(const Vector<Float>& d, const Vector<Float>& s)
+    {
+        const Vector<Float> dxs = cross(d, s);
+        return (dot(d, s) > Float(0.)) && (dot(dxs, dxs) < sin2_half_angle);
+    }
+
     template<Bool dz_constant> __device__
     Float transmission_direct_sun(
             Photon photon,
@@ -263,7 +270,7 @@ namespace
             if (photon.position.z > z_lev_bg[i]) bg_idx = i;
         }
 
-        if ( (dot(photon.direction, sun_direction) > cos_half_angle) )
+        if (sun_cone(photon.direction, sun_direction))
         {
             const Float trans_sun = transmission_direct_sun<dz_constant>(photon,n,rng,sun_direction,
                                        k_null_grid,k_ext,
@@ -313,14 +320,14 @@ namespace
         }
         else if (kind == Phase_kind::Specular)
         {
-            return (dot( specular(photon.direction, normal) , sun_direction) > cos_half_angle) ? Float(1.) : Float(0.);
+            return sun_cone(specular(photon.direction, normal), sun_direction) ? Float(1.) : Float(0.);
         }
     }
 }
 
 template<Bool tod_diffuse, Bool dz_constant>__global__
 void ray_tracer_kernel_bw_sw(
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count_direct,
@@ -383,7 +390,7 @@ void ray_tracer_kernel_bw_sw(
     const Vector<Float> kn_grid_d = grid_size / kn_grid;
     const Float z_top = z_lev_bg[kbg];
 
-    Random_number_generator<Float> rng(n+bw_sw_kernel_block*bw_sw_kernel_grid*igpt);
+    Random_number_generator<Float> rng(n + rng_offset);
 
     const Float s_min = max(max(grid_size.z, grid_size.x), grid_size.y) * Float_epsilon;
     const Float s_min_bg = max(max(grid_size.x, grid_size.y), z_top) * Float_epsilon;
@@ -762,7 +769,7 @@ void ray_tracer_kernel_bw_sw(
 
                     // Compute probability not being absorbed and store weighted absorption probability
                     const Float k_sca_tot = scat_asy[ijk].k_sca_gas + scat_asy[ijk].k_sca_cld + scat_asy[ijk].k_sca_aer;
-                    const Float ssa_tot = k_sca_tot / k_ext[ijk];
+                    const Float ssa_tot = (k_ext[ijk] > Float(0.)) ? k_sca_tot / k_ext[ijk] : Float(0.);
                     const Float f_no_abs = Float(1.) - (Float(1.) - ssa_tot) * (k_ext[ijk]/k_ext_null);
 
                     // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
@@ -1006,7 +1013,7 @@ void launch_ray_tracer_kernel_bw_sw(
         const dim3 grid,
         const dim3 block,
         const size_t shared_mem_bytes,
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count_direct,
@@ -1038,7 +1045,7 @@ void launch_ray_tracer_kernel_bw_sw(
     auto launch = [&](auto kernel)
     {
         kernel<<<grid, block, shared_mem_bytes>>>(
-                igpt,
+                rng_offset,
                 photons_per_pixel, k_null_grid,
                 camera_count_direct,
                 camera_count_diffuse,

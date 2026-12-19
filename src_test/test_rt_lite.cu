@@ -284,11 +284,9 @@ void solve_radiation(int argc, char** argv)
         source_lay = std::move(input_nc.get_variable<Float>("source_lay", {nlay, ny, nx}));
         source_sfc = std::move(input_nc.get_variable<Float>("source_sfc", {ny, nx}));
 
-        if (switch_lw_plane_parallel)
-        {
-            source_lev.set_dims({ncol, nlev});
-            source_lev = std::move(input_nc.get_variable<Float>("source_lev", {nlev, ny, nx}));
-        }
+        // Level sources: used by the plane-parallel solver and the ray tracer (source linear in z between levels).
+        source_lev.set_dims({ncol, nlev});
+        source_lev = std::move(input_nc.get_variable<Float>("source_lev", {nlev, ny, nx}));
     }
 
     // read albedo, solar angles, and top-of-domain fluxes
@@ -548,6 +546,7 @@ void solve_radiation(int argc, char** argv)
             lw_rt_flux_abs.set_dims({nx, ny, n_z_in});
 
             Raytracer_lw raytracer_lw;
+            raytracer_lw.set_rng_seed(get_ini_value<Int>(settings, "longwave", "rng_seed", Int(0)));
             const Vector<int> grid_cells = {nx, ny, n_z_in};
 
             const Float lw_flux_tod = bg_profile_present ? lw_pp_flux_dn({1, grid_cells.z+1}) : Float(0.);
@@ -584,7 +583,7 @@ void solve_radiation(int argc, char** argv)
                    lw_tau_aer_g,
                    lw_ssa_aer_g,
                    lw_asy_aer_g,
-                   source_lay_g,
+                   source_lev_g,
                    source_sfc_g,
                    emis_sfc_g,
                    lw_flux_tod,
@@ -686,6 +685,7 @@ void solve_radiation(int argc, char** argv)
             sw_rt_flux_abs_dif.set_dims({nx, ny, nz});
 
             Raytracer raytracer;
+            raytracer.set_rng_seed(get_ini_value<Int>(settings, "shortwave", "rng_seed", Int(0)));
             const Vector<int> grid_cells = {nx, ny, nz};
 
             // Solve the radiation.
@@ -782,6 +782,7 @@ void solve_radiation(int argc, char** argv)
     if (switch_bw_raytracing)
     {
         Raytracer_bw_sw raytracer_bw_sw;
+        raytracer_bw_sw.set_rng_seed(get_ini_value<Int>(settings, "backward", "sw_rng_seed", Int(0)));
         const Vector<int> grid_cells = {nx, ny, n_z_in};
 
         Array_gpu<Float,1> z_lev_g(z_lev);

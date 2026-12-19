@@ -380,6 +380,8 @@ class Array_gpu
             if ( !(this->ncells == array.size() || (this->ncells == 0 && data_ptr == nullptr)) )
                 throw std::runtime_error("Initialised arrays can not be resized");
 
+            const bool is_uninitialised = (this->ncells == 0 && data_ptr == nullptr);
+
             dims = array.dims;
             ncells = array.ncells;
             strides = array.strides;
@@ -390,7 +392,7 @@ class Array_gpu
                 is_view = true;
                 data_ptr = array.data_ptr;
             }
-            else if (this->ncells == 0)
+            else if (is_uninitialised)
             {
                 is_view = false;
                 data_ptr = Tools_gpu::allocate_gpu<T>(ncells);

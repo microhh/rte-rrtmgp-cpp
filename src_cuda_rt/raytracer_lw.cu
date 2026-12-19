@@ -1,5 +1,6 @@
 #include <curand_kernel.h>
 #include <limits>
+#include <random>
 
 #include "raytracer_lw.h"
 #include "array.h"
@@ -43,7 +44,8 @@ namespace
     void get_emitted_power(
             const Vector<int> grid_cells,
             const Float* __restrict__ tau_tot, const Float* __restrict__ ssa_tot,
-            const Float* __restrict__ lay_source, const Float* __restrict__ sfc_source,
+            const Float* __restrict__ lev_source,
+            const Float* __restrict__ sfc_source,
             const Float* __restrict__ emis_sfc, const Float tod_inc_flx,
             Float* __restrict__ emitted_power)
     {
@@ -55,7 +57,10 @@ namespace
         {
             const int idx_3d_in = ix + iy*grid_cells.x + iz*grid_cells.x*grid_cells.y;
             const int idx_3d_out = idx_3d_in + grid_cells.x*grid_cells.y;
-            emitted_power[idx_3d_out] = Float(4.) * M_PI * tau_tot[idx_3d_in] * lay_source[idx_3d_in] * (Float(1.) - ssa_tot[idx_3d_in]);
+
+            const int n_col = grid_cells.x*grid_cells.y;
+            const Float mean_source = Float(0.5) * (lev_source[idx_3d_in] + lev_source[idx_3d_in + n_col]);
+            emitted_power[idx_3d_out] = Float(4. * M_PI) * tau_tot[idx_3d_in] * mean_source * (Float(1.) - ssa_tot[idx_3d_in]);
 
             if (iz == 0)
             {
@@ -88,11 +93,11 @@ namespace
             const Float fz = Float(grid_cells.z) / Float(kn_grid.z);
 
             const int x0 = grid_x*fx;
-            const int x1 = min(grid_cells.x-1, int(floor((grid_x+1)*fx)));
+            const int x1 = min(grid_cells.x-1, int(ceil((grid_x+1)*fx)) - 1);
             const int y0 = grid_y*fy;
-            const int y1 = min(grid_cells.y-1, int(floor((grid_y+1)*fy)));
+            const int y1 = min(grid_cells.y-1, int(ceil((grid_y+1)*fy)) - 1);
             const int z0 = grid_z*fz;
-            const int z1 = min(grid_cells.z-1, int(floor((grid_z+1)*fz)));
+            const int z1 = min(grid_cells.z-1, int(ceil((grid_z+1)*fz)) - 1);
 
             const int ijk_grid = grid_x + grid_y*kn_grid.x + grid_z*kn_grid.y*kn_grid.x;
             Float k_null = k_ext_null_min;
@@ -144,10 +149,11 @@ namespace
     }
 
     __global__
-    void count_to_flux_2d(
-            const Vector<int> grid_cells, const Float power_per_photon,
-            const Float* __restrict__ count_1, const Float* __restrict__ count_2, const Float* __restrict__ count_3, const Float* __restrict__ count_4,
-            Float* __restrict__ flux_1, Float* __restrict__ flux_2, Float* __restrict__ flux_3, Float* __restrict__ flux_4)
+    void count_to_flux_tod(
+            const Vector<int> grid_cells,
+            const Float power_per_photon, const Float tod_inc_flx,
+            const Float* __restrict__ count,
+            Float* __restrict__ flux_dn, Float* __restrict__ flux_up)
     {
         const int icol_x = blockIdx.x*blockDim.x + threadIdx.x;
         const int icol_y = blockIdx.y*blockDim.y + threadIdx.y;
@@ -155,10 +161,31 @@ namespace
         if ( (icol_x < grid_cells.x) && (icol_y < grid_cells.y) )
         {
             const int idx = icol_x + icol_y*grid_cells.x;
-            flux_1[idx] += count_1[idx] * power_per_photon;
-            flux_2[idx] += count_2[idx] * power_per_photon;
-            flux_3[idx] += count_3[idx] * power_per_photon;
-            flux_4[idx] += count_4[idx] * power_per_photon;
+
+            flux_dn[idx] += tod_inc_flx;
+            flux_up[idx] += tod_inc_flx + count[idx] * power_per_photon;
+        }
+    }
+
+    __global__
+    void count_to_flux_sfc(
+            const Vector<int> grid_cells, const Float power_per_photon,
+            const Float* __restrict__ count,
+            const Float* __restrict__ sfc_source, const Float* __restrict__ emis_sfc,
+            Float* __restrict__ flux_dn, Float* __restrict__ flux_up)
+    {
+        const int icol_x = blockIdx.x*blockDim.x + threadIdx.x;
+        const int icol_y = blockIdx.y*blockDim.y + threadIdx.y;
+
+        if ( (icol_x < grid_cells.x) && (icol_y < grid_cells.y) )
+        {
+            const int idx = icol_x + icol_y*grid_cells.x;
+
+            const Float emis = emis_sfc[idx];
+
+            const Float flux_dn_tmp = M_PI * sfc_source[idx] + count[idx] * power_per_photon / emis;
+            flux_dn[idx] += flux_dn_tmp;
+            flux_up[idx] += emis * M_PI * sfc_source[idx] + (Float(1.) - emis) * flux_dn_tmp;
         }
     }
 
@@ -216,7 +243,7 @@ void Raytracer_lw::trace_rays(
         const Array_gpu<Float,2>& tau_aeros,
         const Array_gpu<Float,2>& ssa_aeros,
         const Array_gpu<Float,2>& asy_aeros,
-        const Array_gpu<Float,2>& lay_source,
+        const Array_gpu<Float,2>& lev_source,
         const Array_gpu<Float,1>& sfc_source,
         const Array_gpu<Float,2>& emis_sfc,
         const Float tod_inc_flx,
@@ -264,7 +291,7 @@ void Raytracer_lw::trace_rays(
 
     get_emitted_power<<<grid_pwr, block_pwr>>>(
             grid_cells,
-            tau_total.ptr(), ssa_total.ptr(), lay_source.ptr(),
+            tau_total.ptr(), ssa_total.ptr(), lev_source.ptr(),
             sfc_source.ptr(), emis_sfc.ptr(), tod_inc_flx,
             emitted_power.ptr());
 
@@ -297,16 +324,12 @@ void Raytracer_lw::trace_rays(
             k_ext.ptr(), k_null_grid.ptr());
 
     // initialise output arrays and set to 0
-    Array_gpu<Float,2> tod_dn_count({grid_cells.x, grid_cells.y});
-    Array_gpu<Float,2> tod_up_count({grid_cells.x, grid_cells.y});
-    Array_gpu<Float,2> surface_dn_count({grid_cells.x, grid_cells.y});
-    Array_gpu<Float,2> surface_up_count({grid_cells.x, grid_cells.y});
+    Array_gpu<Float,2> tod_net_count({grid_cells.x, grid_cells.y});
+    Array_gpu<Float,2> surface_net_count({grid_cells.x, grid_cells.y});
     Array_gpu<Float,3> atmos_count({grid_cells.x, grid_cells.y, grid_cells.z});
 
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, tod_dn_count.ptr());
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, tod_up_count.ptr());
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, surface_dn_count.ptr());
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, surface_up_count.ptr());
+    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, tod_net_count.ptr());
+    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, surface_net_count.ptr());
     Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(grid_cells.x, grid_cells.y, grid_cells.z, atmos_count.ptr());
 
     // domain sizes
@@ -323,7 +346,7 @@ void Raytracer_lw::trace_rays(
     else if (lw_photon_count > rt_lw_kernel_block)
     {
         photons_per_thread = 1;
-        rt_kernel_grid_size = lw_photon_count / rt_lw_kernel_grid;
+        rt_kernel_grid_size = lw_photon_count / rt_lw_kernel_block;
     }
     else
     {
@@ -335,12 +358,14 @@ void Raytracer_lw::trace_rays(
     dim3 grid(rt_kernel_grid_size);
     dim3 block(rt_kernel_block_size);
 
-    const Int rng_offset = igpt*rt_lw_kernel_grid*rt_lw_kernel_block;
+    const Int rng_offset = igpt*rt_lw_kernel_grid*rt_lw_kernel_block + (this->rng_seed << 32);
     const Int qrng_gpt_offset = this->qrng_igpt * rt_kernel_grid_size * rt_kernel_block_size * photons_per_thread;
     ++this->qrng_igpt;
 
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);
+
+    const Float tod_source = tod_inc_flx / Float(M_PI);
 
     launch_ray_tracer_lw_kernel(
                 switch_independent_column, dz_constant,
@@ -352,31 +377,35 @@ void Raytracer_lw::trace_rays(
                 n_alias,
                 qrng_gpt_offset,
                 k_null_grid.ptr(),
-                tod_dn_count.ptr(),
-                tod_up_count.ptr(),
-                surface_dn_count.ptr(),
-                surface_up_count.ptr(),
+                tod_net_count.ptr(),
+                surface_net_count.ptr(),
                 atmos_count.ptr(),
                 k_ext.ptr(), scat_asy.ptr(),
                 emis_sfc.ptr(),
+                lev_source.ptr(), sfc_source.ptr(), tod_source,
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev.ptr(), kn_z_lev.ptr(), z_lut.ptr(), kn_z_lut.ptr(),
                 lut_dz, int(z_lut.size()),
                 this->qrng_vectors_gpu, this->qrng_constants_gpu);
 
-    const Float power_per_photon = Float(total_power / (photons_per_thread * rt_lw_kernel_grid * rt_lw_kernel_block));
+    const Float power_per_photon = Float(total_power / (photons_per_thread * rt_kernel_grid_size * rt_kernel_block_size));
 
-    count_to_flux_2d<<<grid_2d, block_2d>>>(
+    count_to_flux_sfc<<<grid_2d, block_2d>>>(
             grid_cells,
             power_per_photon,
-            tod_dn_count.ptr(),
-            tod_up_count.ptr(),
-            surface_dn_count.ptr(),
-            surface_up_count.ptr(),
-            flux_tod_dn.ptr(),
-            flux_tod_up.ptr(),
+            surface_net_count.ptr(),
+            sfc_source.ptr(),
+            emis_sfc.ptr(),
             flux_sfc_dn.ptr(),
             flux_sfc_up.ptr());
+
+    count_to_flux_tod<<<grid_2d, block_2d>>>(
+            grid_cells,
+            power_per_photon,
+            tod_inc_flx,
+            tod_net_count.ptr(),
+            flux_tod_dn.ptr(),
+            flux_tod_up.ptr());
 
     count_to_flux_3d<<<grid_3d, block_3d>>>(
             grid_cells, z_lev.ptr(),
@@ -399,4 +428,25 @@ Raytracer_lw::Raytracer_lw()
 
     copy_to_gpu(qrng_vectors_gpu, qrng_vectors, 2);
     copy_to_gpu(qrng_constants_gpu, qrng_constants, 2);
+}
+
+void Raytracer_lw::set_rng_seed(const Int seed)
+{
+    this->rng_seed = seed;
+
+    if (seed != 0)
+    {
+        // Random digital shift of Sobol emission positions if seed != 0 (see e.g. Kollig & Keller, 2002)
+        unsigned int* qrng_constants;
+        curandGetScrambleConstants32(&qrng_constants);
+
+        std::mt19937_64 rng(seed);
+
+        unsigned int qrng_constants_0 = qrng_constants[0] ^ static_cast<unsigned int>(rng());
+        unsigned int qrng_constants_1 = qrng_constants[1] ^ static_cast<unsigned int>(rng());
+
+        unsigned int new_qrng_constants[2] = {qrng_constants_0, qrng_constants_1};
+
+        copy_to_gpu(this->qrng_constants_gpu, new_qrng_constants, 2);
+    }
 }

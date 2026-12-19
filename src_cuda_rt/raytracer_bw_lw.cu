@@ -41,13 +41,13 @@ namespace
             const Float fz = Float(grid_cells.z) / Float(kn_grid.z);
 
             const int x0 = grid_x*fx;
-            const int x1 = min(grid_cells.x-1, int(floor((grid_x+1)*fx)));
+            const int x1 = min(grid_cells.x-1, int(ceil((grid_x+1)*fx)) - 1);
 
             const int y0 = grid_y*fy;
-            const int y1 = min(grid_cells.y-1, int(floor((grid_y+1)*fy)));
+            const int y1 = min(grid_cells.y-1, int(ceil((grid_y+1)*fy)) - 1);
 
             const int z0 = grid_z*fz;
-            const int z1 = min(grid_cells.z-1, int(floor((grid_z+1)*fz)));
+            const int z1 = min(grid_cells.z-1, int(ceil((grid_z+1)*fz)) - 1);
 
             const int ijk_grid = grid_x + grid_y*kn_grid.x + grid_z*kn_grid.y*kn_grid.x;
             Float k_null_min = Float(1e15); // just a ridicilously high value
@@ -209,7 +209,7 @@ void Raytracer_bw_lw::trace_rays(
         const Array_gpu<Float,2>& tau_aeros,
         const Array_gpu<Float,2>& ssa_aeros,
         const Array_gpu<Float,2>& asy_aeros,
-        const Array_gpu<Float,2>& lay_source,
+        const Array_gpu<Float,2>& lev_source,
         const Array_gpu<Float,1>& sfc_source,
         const Array_gpu<Float,2>& emis_sfc,
         const Float tod_inc_flux,
@@ -291,13 +291,15 @@ void Raytracer_bw_lw::trace_rays(
 
     dim3 grid{bw_lw_kernel_grid}, block{bw_lw_kernel_block};
 
+    const Int rng_offset = Int(igpt-1)*bw_lw_kernel_grid*bw_lw_kernel_block + (this->rng_seed << 32);
+
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);
 
     launch_ray_tracer_kernel_bw_lw(
             dz_constant,
             grid, block,
-            igpt-1,
+            rng_offset,
             photons_per_pixel, k_null_grid.ptr(),
             camera_count.ptr(),
             shot_count.ptr(),
@@ -306,7 +308,7 @@ void Raytracer_bw_lw::trace_rays(
             k_ext_bg.ptr(), ssa_asy_bg.ptr(),
             z_lev_bg.ptr(),
             sfc_source.ptr(),
-            lay_source.ptr(),
+            lev_source.ptr(),
             emis_sfc.ptr(),
             tod_inc_flux,
             grid_size, grid_d, grid_cells, kn_grid,

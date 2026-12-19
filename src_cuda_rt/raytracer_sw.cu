@@ -1,5 +1,6 @@
 #include <curand_kernel.h>
 #include <limits>
+#include <random>
 
 #include "raytracer_sw.h"
 #include "array.h"
@@ -54,11 +55,11 @@ namespace
             const Float fz = Float(grid_cells.z) / Float(kn_grid.z);
 
             const int x0 = grid_x*fx;
-            const int x1 = min(grid_cells.x-1, int(floor((grid_x+1)*fx)));
+            const int x1 = min(grid_cells.x-1, int(ceil((grid_x+1)*fx)) - 1);
             const int y0 = grid_y*fy;
-            const int y1 = min(grid_cells.y-1, int(floor((grid_y+1)*fy)));
+            const int y1 = min(grid_cells.y-1, int(ceil((grid_y+1)*fy)) - 1);
             const int z0 = grid_z*fz;
-            const int z1 = min(grid_cells.z-1, int(floor((grid_z+1)*fz)));
+            const int z1 = min(grid_cells.z-1, int(ceil((grid_z+1)*fz)) - 1);
 
             const int ijk_grid = grid_x + grid_y*kn_grid.x + grid_z*kn_grid.y*kn_grid.x;
             Float k_null = k_ext_null_min;
@@ -271,6 +272,27 @@ namespace
 }
 
 
+void Raytracer::set_rng_seed(const Int seed)
+{
+    this->rng_seed = seed;
+
+    if (seed != 0)
+    {
+        // Random digital shift of Sobol start positions if seed != 0 (see e.g. Kollig & Keller, 2002)
+        unsigned int* qrng_constants;
+        curandGetScrambleConstants32(&qrng_constants);
+
+        std::mt19937_64 rng(seed);
+
+        unsigned int qrng_constants_0 = qrng_constants[0] ^ static_cast<unsigned int>(rng());
+        unsigned int qrng_constants_1 = qrng_constants[1] ^ static_cast<unsigned int>(rng());
+
+        unsigned int new_qrng_constants[2] = {qrng_constants_0, qrng_constants_1};
+
+        copy_to_gpu(this->qrng_constants_gpu, new_qrng_constants, 2);
+    }
+}
+
 void Raytracer::trace_rays(
         const int igpt,
         const bool switch_independent_column,
@@ -430,7 +452,7 @@ void Raytracer::trace_rays(
 
     const int mie_table_size = mie_cdf.size();
 
-    const Int rng_gpt_offset = (igpt-1) * rt_kernel_grid_size * rt_kernel_block_size;
+    const Int rng_gpt_offset = (igpt-1) * rt_kernel_grid_size * rt_kernel_block_size + (this->rng_seed << 32);
 
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);

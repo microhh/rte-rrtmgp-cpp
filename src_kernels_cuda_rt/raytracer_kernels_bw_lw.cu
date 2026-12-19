@@ -102,11 +102,18 @@ namespace
 
     }
 
+    __device__ inline Float interpolate_source(
+            const Float z, const Float z_bot, const Float z_top,
+            const Float src_bot, const Float src_top)
+    {
+        const Float f_z = (z - z_bot) / (z_top - z_bot);
+        return src_bot + f_z * (src_top - src_bot);
+    }
 }
 
 template<Bool dz_constant>__global__
 void ray_tracer_kernel_bw_lw(
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count,
@@ -116,7 +123,7 @@ void ray_tracer_kernel_bw_lw(
         const Float* __restrict__ k_ext_bg, const Optics_scat* __restrict__ scat_asy_bg,
         const Float* __restrict__ z_lev_bg,
         const Float* __restrict__ sfc_source,
-        const Float* __restrict__ lay_source,
+        const Float* __restrict__ lev_source,
         const Float* __restrict__ surface_emis,
         const Float tod_incoming_flux,
         const Vector<Float> grid_size, const Vector<Float> grid_d,
@@ -137,10 +144,12 @@ void ray_tracer_kernel_bw_lw(
     const Vector<Float> kn_grid_d = grid_size / kn_grid;
     const Float z_top = z_lev_bg[kbg];
 
-    Random_number_generator<Float> rng(n+bw_lw_kernel_block*bw_lw_kernel_grid*igpt);
+    Random_number_generator<Float> rng(n + rng_offset);
 
     const Float s_min = max(max(grid_size.z, grid_size.x), grid_size.y) * Float_epsilon;
     const Float s_min_bg = max(max(grid_size.x, grid_size.y), z_top) * Float_epsilon;
+
+    const int n_col = grid_cells.x * grid_cells.y;
 
     while (counter[0] < camera.npix*photons_per_pixel)
     {
@@ -240,8 +249,12 @@ void ray_tracer_kernel_bw_lw(
                     const Float k_sca_bg_tot = scat_asy_bg[bg_idx].k_sca_gas + scat_asy_bg[bg_idx].k_sca_cld + scat_asy_bg[bg_idx].k_sca_aer;
                     const Float ssa_bg_tot = k_sca_bg_tot / k_ext_bg[bg_idx];
 
-                    // TODO BT source function
-                    atomicAdd(&camera_count[ij_cam], weight * (Float(1.) - ssa_bg_tot) * lay_source[(grid_cells.z + bg_idx) * grid_cells.x * grid_cells.y]);
+                    // Background profile is taken from column 0.
+                    const int k_bg = grid_cells.z + bg_idx;
+                    const Float src_bg = interpolate_source(
+                            photon.position.z, z_lev_bg[bg_idx], z_lev_bg[bg_idx+1],
+                            lev_source[k_bg*n_col], lev_source[(k_bg+1)*n_col]);
+                    atomicAdd(&camera_count[ij_cam], weight * (Float(1.) - ssa_bg_tot) * src_bg);
 
                     // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
                     weight *= ssa_bg_tot;
@@ -421,7 +434,11 @@ void ray_tracer_kernel_bw_lw(
                     const Float k_abs = max(k_ext[ijk] - k_sca_tot, Float(0.));
                     const Float f_abs = k_abs / k_ext_null;
 
-                    atomicAdd(&camera_count[ij_cam], weight * f_abs * lay_source[ijk]);
+                    const int ij = i + j*grid_cells.x;
+                    const Float src = interpolate_source(
+                            photon.position.z, z_lev[k], z_lev[k+1],
+                            lev_source[ij + k*n_col], lev_source[ij + (k+1)*n_col]);
+                    atomicAdd(&camera_count[ij_cam], weight * f_abs * src);
 
                     // Update weights (see Iwabuchi 2006: https://doi.org/10.1175/JAS3755.1)
                     weight *= (Float(1.) - f_abs);
@@ -502,7 +519,7 @@ void launch_ray_tracer_kernel_bw_lw(
         const bool dz_constant,
         const dim3 grid,
         const dim3 block,
-        const int igpt,
+        const Int rng_offset,
         const Int photons_per_pixel,
         const Grid_knull* __restrict__ k_null_grid,
         Float* __restrict__ camera_count,
@@ -512,7 +529,7 @@ void launch_ray_tracer_kernel_bw_lw(
         const Float* __restrict__ k_ext_bg, const Optics_scat* __restrict__ scat_asy_bg,
         const Float* __restrict__ z_lev_bg,
         const Float* __restrict__ sfc_source,
-        const Float* __restrict__ lay_source,
+        const Float* __restrict__ lev_source,
         const Float* __restrict__ surface_emis,
         const Float tod_incoming_flux,
         const Vector<Float> grid_size, const Vector<Float> grid_d,
@@ -529,7 +546,7 @@ void launch_ray_tracer_kernel_bw_lw(
     auto launch = [&](auto kernel)
     {
         kernel<<<grid, block>>>(
-                igpt,
+                rng_offset,
                 photons_per_pixel, k_null_grid,
                 camera_count,
                 camera_shot,
@@ -537,7 +554,7 @@ void launch_ray_tracer_kernel_bw_lw(
                 k_ext, scat_asy,
                 k_ext_bg, scat_asy_bg,
                 z_lev_bg,
-                sfc_source, lay_source, surface_emis,
+                sfc_source, lev_source, surface_emis,
                 tod_incoming_flux,
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev, kn_z_lev, z_lut, kn_z_lut,

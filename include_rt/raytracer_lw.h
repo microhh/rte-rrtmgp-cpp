@@ -42,7 +42,7 @@ class Raytracer_lw
                 const Array_gpu<Float,2>& tau_aeros,
                 const Array_gpu<Float,2>& ssa_aeros,
                 const Array_gpu<Float,2>& asy_aeros,
-                const Array_gpu<Float,2>& lay_source,
+                const Array_gpu<Float,2>& lev_source,
                 const Array_gpu<Float,1>& sfc_source,
                 const Array_gpu<Float,2>& emis_sfc,
                 const Float tod_inc_flux,
@@ -52,11 +52,14 @@ class Raytracer_lw
                 Array_gpu<Float,2>& flux_sfc_up,
                 Array_gpu<Float,3>& flux_abs);
 
+        void set_rng_seed(const Int seed);
+
     private:
         curandDirectionVectors32_t* qrng_vectors_gpu;
         unsigned int* qrng_constants_gpu;
 
         Int qrng_igpt = 0;
+        Int rng_seed = 0;
 };
 #endif
 

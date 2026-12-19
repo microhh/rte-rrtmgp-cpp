@@ -39,7 +39,7 @@ class Raytracer_bw_lw
                 const Array_gpu<Float,2>& tau_aeros,
                 const Array_gpu<Float,2>& ssa_aeros,
                 const Array_gpu<Float,2>& asy_aeros,
-                const Array_gpu<Float,2>& lay_source,
+                const Array_gpu<Float,2>& lev_source,
                 const Array_gpu<Float,1>& sfc_source,
                 const Array_gpu<Float,2>& emis_sfc,
                 const Float tod_inc_flux,
@@ -50,8 +50,11 @@ class Raytracer_bw_lw
                 const Camera& camera,
                 const Array_gpu<Float,2>& flux_camera,
                 Array_gpu<Float,2>& radiance);
-    private:
 
+        void set_rng_seed(const Int seed) { this->rng_seed = seed; }
+
+    private:
+        Int rng_seed = 0;
 };
 #endif
 
