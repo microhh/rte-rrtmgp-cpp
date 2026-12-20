@@ -12,7 +12,7 @@
 using Raytracer_definitions::Vector;
 using Raytracer_definitions::Optics_scat;
 using Raytracer_definitions::Grid_knull;
-using namespace Raytracer_functions;
+using Raytracer_definitions::Surface_props;
 
 
 

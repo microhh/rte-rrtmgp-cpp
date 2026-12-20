@@ -12,9 +12,6 @@
 using Raytracer_definitions::Vector;
 using Raytracer_definitions::Optics_scat;
 using Raytracer_definitions::Grid_knull;
-using namespace Raytracer_functions;
-
-
 
 #ifdef RTE_USE_SP
 constexpr int bw_lw_kernel_block= 128;

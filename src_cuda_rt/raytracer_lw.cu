@@ -434,6 +434,12 @@ Raytracer_lw::Raytracer_lw()
     copy_to_gpu(qrng_constants_gpu, qrng_constants, 2);
 }
 
+Raytracer_lw::~Raytracer_lw()
+{
+    Tools_gpu::free_gpu(qrng_vectors_gpu);
+    Tools_gpu::free_gpu(qrng_constants_gpu);
+}
+
 void Raytracer_lw::set_rng_seed(const Int seed)
 {
     this->rng_seed = seed;

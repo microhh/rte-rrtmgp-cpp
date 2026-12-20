@@ -247,6 +247,13 @@ Raytracer::Raytracer()
 }
 
 
+Raytracer::~Raytracer()
+{
+    Tools_gpu::free_gpu(qrng_vectors_gpu);
+    Tools_gpu::free_gpu(qrng_constants_gpu);
+}
+
+
 namespace
 {
     __global__

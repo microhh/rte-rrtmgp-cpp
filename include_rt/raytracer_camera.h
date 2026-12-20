@@ -10,7 +10,6 @@
 // Camera definition shared by the backward ray tracers (shortwave and longwave)
 
 using Raytracer_definitions::Vector;
-using namespace Raytracer_functions;
 
 struct Camera
 {
@@ -41,6 +40,8 @@ struct Camera
 
     void setup_normal_camera(const Camera camera)
     {
+        using namespace Raytracer_functions;
+
         if (camera.cam_type != 0)
         {
             cam_height = Vector<Float>({camera.mx.z, camera.my.z, camera.mz.z});

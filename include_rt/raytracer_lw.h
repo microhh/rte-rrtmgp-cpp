@@ -20,6 +20,9 @@ class Raytracer_lw
 {
     public:
         Raytracer_lw();
+        ~Raytracer_lw();
+        Raytracer_lw(const Raytracer_lw&) = delete;
+        Raytracer_lw& operator=(const Raytracer_lw&) = delete;
 
         void trace_rays(
                 const int igpt,
