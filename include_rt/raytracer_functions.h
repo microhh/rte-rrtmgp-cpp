@@ -307,7 +307,7 @@ namespace Raytracer_functions
         const Float r_rest = min(max(r_pos - Float(r_idx), Float(0.)), Float(1.));
 
         // interpolation between 1800 equally spaced scattering angles between 0 and PI (both inclusive).
-        constexpr Float d_pi = Float(M_PI) / (n_mie - 1);
+        const Float d_pi = Float(M_PI) / (n_mie - 1);
         const int i = min(max(0, int(scat_ang/d_pi)), n_mie - 2);
 
         const int midx_lwr = r_idx*n_mie;

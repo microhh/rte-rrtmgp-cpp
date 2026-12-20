@@ -12,7 +12,7 @@ namespace
 
     constexpr Float w_thres = 0.5;
 
-    template<Bool dz_constant, Bool bg_present> __device__
+     __device__
     inline void reset_photon(
             Photon& photon,
             Float* __restrict__ camera_shot,
@@ -70,7 +70,7 @@ namespace
             photon.position.z = z_top - s_min;
         }
 
-        // if camera starts above domain top, bring photon towards domain top
+        // if camera starts above TOA, bring photon towards TOA
         if ((photon.position.z > z_top) and (photon.direction.z < Float(0.)))
         {
             Float ds = (photon.position.z - z_top) / photon.direction.z;
@@ -165,7 +165,7 @@ void ray_tracer_kernel_bw_lw(
 
         Photon photon;
 
-        reset_photon<dz_constant, bg_present>(
+        reset_photon(
                 photon, camera_shot,
                 ij_cam, n, rng,
                 k_null_grid, k_ext,

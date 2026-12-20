@@ -43,7 +43,6 @@ namespace
     template<Bool dz_constant, Bool bg_present> __device__
     Float transmission_direct_sun(
             Photon photon,
-            const int n,
             Random_number_generator<Float>& rng,
             const Vector<Float>& sun_dir,
             const Grid_knull* __restrict__ k_null_grid,
@@ -245,7 +244,7 @@ namespace
             photon.position.z = z_top - s_min;
         }
 
-        // if camera starts above domain top, bring photon towards domain top
+        // if camera starts above TOA, bring photon towards TOA
         if ((photon.position.z > z_top) and (photon.direction.z < Float(0.)))
         {
             Float ds = (photon.position.z - z_top) / photon.direction.z;
@@ -276,7 +275,7 @@ namespace
 
         if (sun_cone(photon.direction, sun_direction))
         {
-            const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,n,rng,sun_direction,
+            const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,rng,sun_direction,
                                        k_null_grid,k_ext,
                                        bg_tau_cum, z_lev_bg, bg_idx,
                                        kn_grid, kn_grid_d, grid_d,
@@ -527,7 +526,7 @@ void ray_tracer_kernel_bw_sw(
 
                         // TOD direct contribution
                         const Float p_direct = probability_from_source(photon, sun_direction, sun_solid_angle, g, mie_phase_ang_shared, mie_phase, r_eff, 0, 0, surface_normal, kind);
-                        const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,n,rng,sun_direction,
+                        const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,rng,sun_direction,
                                                     k_null_grid,k_ext,
                                                     bg_tau_cum, z_lev_bg, bg_idx,
                                                     kn_grid, kn_grid_d, grid_d,
@@ -546,7 +545,7 @@ void ray_tracer_kernel_bw_sw(
                             Vector<Float> diffuse_direction = {sin_theta*sin(azi_tod), sin_theta*cos(azi_tod), mu_tod};
 
                             const Float p_diffuse = probability_from_source(photon, diffuse_direction, Float(4.*M_PI), g, mie_phase_ang_shared, mie_phase, r_eff, 0, 0, surface_normal, kind);
-                            const Float trans_dif = transmission_direct_sun<dz_constant, bg_present>(photon,n,rng,diffuse_direction,
+                            const Float trans_dif = transmission_direct_sun<dz_constant, bg_present>(photon,rng,diffuse_direction,
                                                         k_null_grid,k_ext,
                                                         bg_tau_cum, z_lev_bg, bg_idx,
                                                         kn_grid, kn_grid_d, grid_d,
@@ -638,7 +637,7 @@ void ray_tracer_kernel_bw_sw(
 
                         auto trans_to = [&](const Vector<Float>& dir)
                         {
-                            return transmission_direct_sun<dz_constant, bg_present>(photon,n,rng,dir,
+                            return transmission_direct_sun<dz_constant, bg_present>(photon,rng,dir,
                                         k_null_grid,k_ext,
                                         bg_tau_cum, z_lev_bg, bg_idx,
                                         kn_grid, kn_grid_d, grid_d,
@@ -821,12 +820,12 @@ void ray_tracer_kernel_bw_sw(
 
                             // SUN SCATTERING GOES HERE
                             const Phase_kind kind = (scatter_type == 0) ? Phase_kind::Rayleigh :
-                                                    (scatter_type == 1) ? cloud_mie)
+                                                    (scatter_type == 1) ? cloud_mie
                                                                         ? Phase_kind::Mie
                                                                         : Phase_kind::HG
                                                                 : Phase_kind::HG;
                             const Float p_sun = probability_from_source(photon, sun_direction, sun_solid_angle, g, mie_phase_ang_shared, mie_phase, r_eff, ijk, mie_phase_table_size, surface_normal, kind);
-                            const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,n,rng,sun_direction,
+                            const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,rng,sun_direction,
                                                         k_null_grid,k_ext,
                                                         bg_tau_cum, z_lev_bg, bg_idx,
                                                         kn_grid, kn_grid_d, grid_d,
@@ -844,7 +843,7 @@ void ray_tracer_kernel_bw_sw(
                                 Vector<Float> diffuse_direction = {sin_theta*sin(azi_tod), sin_theta*cos(azi_tod), mu_tod};
 
                                 const Float p_diffuse = probability_from_source(photon, diffuse_direction, Float(4.*M_PI), g, mie_phase_ang_shared, mie_phase, r_eff, ijk, mie_phase_table_size, surface_normal, kind);
-                                const Float trans_dif = transmission_direct_sun<dz_constant, bg_present>(photon,n,rng,diffuse_direction,
+                                const Float trans_dif = transmission_direct_sun<dz_constant, bg_present>(photon,rng,diffuse_direction,
                                                             k_null_grid,k_ext,
                                                             bg_tau_cum, z_lev_bg, bg_idx,
                                                             kn_grid, kn_grid_d, grid_d,
