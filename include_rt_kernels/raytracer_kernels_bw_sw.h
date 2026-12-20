@@ -9,8 +9,6 @@
 #include "raytracer_camera.h"
 
 
-// CvH TODO THIS SHOULD GO IN A NAMESPACE, CHECK WITH MENNO.
-
 using Raytracer_definitions::Vector;
 using Raytracer_definitions::Optics_scat;
 using Raytracer_definitions::Grid_knull;

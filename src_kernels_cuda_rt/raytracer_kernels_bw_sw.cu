@@ -311,7 +311,6 @@ namespace
         }
         else if (kind == Phase_kind::Mie)
         {
-            // return interpolate_mie_phase_table(mie_phase_ang, mie_phase, max(0.05, acos(cos_angle)), r_eff, mie_table_size) * sun_solid_angle;
             return mie_interpolate_phase_table(mie_phase_ang, mie_phase, acos(cos_angle), r_eff, ijk, mie_table_size) * sun_solid_angle;
         }
         else if (kind == Phase_kind::Rayleigh)
@@ -366,16 +365,13 @@ void ray_tracer_kernel_bw_sw(
     Float* bg_tau_cum = &shared_arrays[mie_phase_table_size+mie_cdf_table_size];
     if (threadIdx.x==0)
     {
-        if (mie_cdf_table_size > 0)
+        for (int mie_i=0; mie_i<mie_cdf_table_size; ++mie_i)
         {
-            for (int mie_i=0; mie_i<mie_cdf_table_size; ++mie_i)
-            {
-                mie_cdf_shared[mie_i] = mie_cdf[mie_i];
-            }
-            for (int mie_i=0; mie_i<mie_phase_table_size; ++mie_i)
-            {
-                mie_phase_ang_shared[mie_i] = mie_phase_ang[mie_i];
-            }
+            mie_cdf_shared[mie_i] = mie_cdf[mie_i];
+        }
+        for (int mie_i=0; mie_i<mie_phase_table_size; ++mie_i)
+        {
+            mie_phase_ang_shared[mie_i] = mie_phase_ang[mie_i];
         }
 
         bg_tau_cum[kbg] = Float(0.);
@@ -386,6 +382,8 @@ void ray_tracer_kernel_bw_sw(
     }
 
     __syncthreads();
+
+    const bool cloud_mie = (mie_cdf_table_size > 0) && (mie_phase_table_size > 0);
 
     Vector<Float> surface_normal = {0, 0, 1};
 
@@ -815,7 +813,7 @@ void ray_tracer_kernel_bw_sw(
                                     break;
                             }
                             const Float cos_scat = (scatter_type == 0) ? rayleigh(rng()) : // gases -> rayleigh,
-                                                   (scatter_type == 1) ? ( (mie_cdf_table_size > 0) //clouds: Mie or HG
+                                                   (scatter_type == 1) ? ( cloud_mie //clouds: Mie or HG
                                                                             ? cos( mie_sample_angle(mie_cdf_shared, mie_ang, rng(), r_eff, ijk, mie_cdf_table_size) )
                                                                             :  henyey(g, rng()))
                                                                    : henyey(g, rng()); //aerosols
@@ -823,7 +821,7 @@ void ray_tracer_kernel_bw_sw(
 
                             // SUN SCATTERING GOES HERE
                             const Phase_kind kind = (scatter_type == 0) ? Phase_kind::Rayleigh :
-                                                    (scatter_type == 1) ? (mie_phase_table_size > 0)
+                                                    (scatter_type == 1) ? cloud_mie)
                                                                         ? Phase_kind::Mie
                                                                         : Phase_kind::HG
                                                                 : Phase_kind::HG;
@@ -976,8 +974,9 @@ void ray_tracer_kernel_bw_sw(
                 const Float sz = abs((direction.z > 0) ? (z_lev[k+1] - position.z)/direction.z : (z_lev[k] - position.z)/direction.z);
                 const Float s_min = min(sx, min(sy, sz));
 
-                liwp_sum += s_min * (lwp[ijk] + iwp[ijk]);
-                tauc_sum += s_min * tau_cloud[ijk];
+                const Float dz = z_lev[k+1] - z_lev[k];
+                liwp_sum += s_min * (lwp[ijk] + iwp[ijk]) / dz;
+                tauc_sum += s_min * tau_cloud[ijk] / dz;
                 if (!reached_cloud)
                 {
                     dist += s_min;
@@ -1002,9 +1001,8 @@ void ray_tracer_kernel_bw_sw(
 
             }
 
-            // divide out initial layer thicknes, equivalent to first converting lwp (g/m2) to lwc (g/m3) or optical depth to k_ext(1/m)
-            liwp_cam[pix] = liwp_sum / grid_d.z;
-            tauc_cam[pix] = tauc_sum / grid_d.z;
+            liwp_cam[pix] = liwp_sum;
+            tauc_cam[pix] = tauc_sum;
             dist_cam[pix] = reached_cloud ? dist : Float(-1) ;
             zen_cam[pix] = acos(direction.z);
         }

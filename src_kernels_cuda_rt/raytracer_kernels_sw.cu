@@ -112,7 +112,6 @@ namespace
         const Vector<T>& sun_direction,
         const Vector<T>& photon_dir)
     {
-        // constexpr Float solar_cone_cos_half_angle = Float(0.9961947); // cos(Float(5.0) / Float(180.) * M_PI;)
         constexpr Float solar_cone_cos_half_angle = Float(0.99904823); // cos(Float(2.5) / Float(180.) * M_PI;)
         return dot(sun_direction, photon_dir) > solar_cone_cos_half_angle;
     }
@@ -156,7 +155,7 @@ void ray_tracer_kernel(
         const int mie_table_size)
 {
     extern __shared__ Float mie_cdf_shared[];
-    if (threadIdx.x==0 && mie_table_size > 0)
+    if (threadIdx.x==0)
     {
         for (int mie_i=0; mie_i<mie_table_size; ++mie_i)
         {
@@ -165,6 +164,8 @@ void ray_tracer_kernel(
     }
 
     __syncthreads();
+
+    const bool cloud_mie = mie_table_size > 0;
 
     const Vector<Float> kn_grid_d = grid_size / kn_grid;
 
@@ -254,10 +255,6 @@ void ray_tracer_kernel(
                     write_photon_out(&surface_down_direct_count[ij], weight);
                 else if (photon.kind == Photon_kind::Diffuse)
                     write_photon_out(&surface_down_diffuse_count[ij], weight);
-                // if (from_solar_cone(sun_direction, photon.direction))
-                //     write_photon_out(&surface_down_direct_count[ij], weight);
-                // else
-                //     write_photon_out(&surface_down_diffuse_count[ij], weight);
 
                 // surface reflectances depending on scattering type
                 const Surface_props& sfc = surface_properties[ij];
@@ -429,7 +426,7 @@ void ray_tracer_kernel(
 
                     // 0 (gas): rayleigh, 1 (cloud): mie if mie_table_size>0 else HG, 2 (aerosols) HG
                     const Float cos_scat = (scatter_type == 0) ? rayleigh(rng()) : // gases -> rayleigh,
-                                           (scatter_type == 1) ? ( (mie_table_size > 0) //clouds: Mie or HG
+                                           (scatter_type == 1) ? ( cloud_mie //clouds: Mie or HG
                                                                     ? cos( mie_sample_angle(mie_cdf_shared, mie_ang, rng(), r_eff, ijk, mie_table_size) )
                                                                     :  henyey(g, rng()))
                                                            : henyey(g, rng()); //aerosols
