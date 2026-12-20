@@ -491,7 +491,7 @@ void Raytracer_bw_sw::trace_rays_xyz(
     const int nbg = std::max(1, nlay-grid_cells.z);
     const bool bg_present = nbg > 0;
     Array_gpu<Float,1> k_ext_bg({nbg});
-    Array_gpu<Optics_scat,1> ssa_asy_bg({nbg)});
+    Array_gpu<Optics_scat,1> ssa_asy_bg({nbg});
     Array_gpu<Float,1> z_lev_bg({nbg+1});
 
     const int block_1d_z = 16;

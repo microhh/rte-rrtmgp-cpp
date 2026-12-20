@@ -302,7 +302,11 @@ void Raytracer_lw::trace_rays(
     Array_gpu<int,1> alias_idx({n_alias});
 
     double total_power;
+
     build_alias_table(emitted_power.ptr(), n_alias, alias_prob.ptr(), alias_idx.ptr(), total_power);
+
+    if (total_power == double(0.))
+        return;
 
     const int block_kn_x = 8;
     const int block_kn_y = 8;
