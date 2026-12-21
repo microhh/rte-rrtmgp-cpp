@@ -18,6 +18,7 @@
 
 #include <chrono>
 #include <iomanip>
+#include <sstream>
 #include <cuda_profiler_api.h>
 
 #include "toml.hpp"
@@ -1520,6 +1521,7 @@ void solve_radiation(int argc, char** argv)
         rad_lw.set_rng_seed(get_ini_value<Int>(settings, "backward", "lw_rng_seed", Int(0)));
 
         Array_gpu<Float,2> lw_radiance({camera.nx, camera.ny});
+        Array_gpu<Float,2> lw_radiance_window({camera.nx, camera.ny});
 
         const Vector<int> grid_cells = {n_col_x, n_col_y, n_z_in};
 
@@ -1553,7 +1555,8 @@ void solve_radiation(int argc, char** argv)
                 rh_gpu,
                 aerosol_concs_gpu,
                 camera,
-                lw_radiance);
+                lw_radiance,
+                lw_radiance_window);
 
         cudaEventRecord(stop, 0);
         cudaEventSynchronize(stop);
@@ -1574,6 +1577,22 @@ void solve_radiation(int argc, char** argv)
         nc_var.insert(lw_radiance_cpu.v(), {0, 0});
         nc_var.add_attribute("long_name", "longwave radiance");
         nc_var.add_attribute("units", "W m-2 sr-1");
+
+        Array<Float,2> lw_radiance_window_cpu(lw_radiance_window);
+
+        auto nc_var_win = nc_grp_backward.add_variable<Float>("lw_radiance_window", {"py","px"});
+        nc_var_win.insert(lw_radiance_window_cpu.v(), {0, 0});
+        nc_var_win.add_attribute("long_name", "longwave radiance, summed over bands within 8-14 micron");
+
+        // limits of the summed bands, from the coefficient file (same selection as in the solver)
+        const Array<Float,2> wvn = rad_lw.get_band_lims_wavenumber_gpu();
+        std::ostringstream desc;
+        for (int ibnd=1; ibnd<=rad_lw.get_n_bnd_gpu(); ++ibnd)
+            if (wvn({1, ibnd}) >= Float(714.286) && wvn({2, ibnd}) <= Float(1250.))
+                desc << wvn({1, ibnd}) << "-" << wvn({2, ibnd}) << " ";
+        desc << "cm-1";
+        nc_var_win.add_attribute("summed_bands", desc.str());
+        nc_var_win.add_attribute("units", "W m-2 sr-1");
     }
 
     Status::print_message("###### Finished RTE+RRTMGP solver ######");

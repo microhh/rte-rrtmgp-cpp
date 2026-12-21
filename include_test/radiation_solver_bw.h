@@ -69,7 +69,8 @@ class Radiation_solver_bw_longwave
             const Array_gpu<Float,2>& rh,
             const Aerosol_concs_gpu& aerosol_concs,
             const Camera& camera,
-            Array_gpu<Float,2>& radiance);
+            Array_gpu<Float,2>& radiance,
+            Array_gpu<Float,2>& radiance_window);
 
         int get_n_gpt_gpu() const { return this->kdist_gpu->get_ngpt(); };
         int get_n_bnd_gpu() const { return this->kdist_gpu->get_nband(); };
