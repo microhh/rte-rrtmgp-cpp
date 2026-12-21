@@ -753,7 +753,7 @@ void Radiation_solver_longwave::solve_gpu(
         std::unique_ptr<Fluxes_broadband_rt> fluxes =
                 std::make_unique<Fluxes_broadband_rt>(grid_cells.x, grid_cells.y, grid_cells.z, n_lev);
 
-        if (switch_plane_parallel || !use_raytracer || bg_profile_present)
+        if (switch_plane_parallel || !use_raytracer)
         {
             rte_lw.rte_lw(
                     optical_props,
@@ -788,7 +788,7 @@ void Radiation_solver_longwave::solve_gpu(
             {
                 ++monte_carlo_gpoints;
 
-                const Float lw_flux_tod = bg_profile_present ? (*fluxes).get_flux_dn()({1, grid_cells.z+1}) : Float(0.);
+                const Float lw_flux_tod = Float(0.);
 
                 raytracer_lw.trace_rays(
                         igpt,
@@ -811,6 +811,7 @@ void Radiation_solver_longwave::solve_gpu(
                         dynamic_cast<Optical_props_2str_rt&>(*aerosol_optical_props).get_tau(),
                         dynamic_cast<Optical_props_2str_rt&>(*aerosol_optical_props).get_ssa(),
                         dynamic_cast<Optical_props_2str_rt&>(*aerosol_optical_props).get_g(),
+                        (*sources).get_lay_source(),
                         (*sources).get_lev_source(),
                         (*sources).get_sfc_source(),
                         emis_sfc.subset({{ {band, band}, {1, n_col}}}),

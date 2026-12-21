@@ -45,6 +45,7 @@ class Raytracer_lw
                 const Array_gpu<Float,2>& tau_aeros,
                 const Array_gpu<Float,2>& ssa_aeros,
                 const Array_gpu<Float,2>& asy_aeros,
+                const Array_gpu<Float,2>& lay_source,
                 const Array_gpu<Float,2>& lev_source,
                 const Array_gpu<Float,1>& sfc_source,
                 const Array_gpu<Float,2>& emis_sfc,

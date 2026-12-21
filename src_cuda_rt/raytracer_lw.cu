@@ -46,7 +46,7 @@ namespace
             const Float* __restrict__ tau_tot, const Float* __restrict__ ssa_tot,
             const Float* __restrict__ lev_source,
             const Float* __restrict__ sfc_source,
-            const Float* __restrict__ emis_sfc, const Float tod_inc_flx,
+            const Float* __restrict__ emis_sfc, const Float* __restrict__ tod_source,
             Float* __restrict__ emitted_power)
     {
         const int ix = blockIdx.x*blockDim.x + threadIdx.x;
@@ -70,7 +70,7 @@ namespace
             if (iz == grid_cells.z-1)
             {
                 const int idx_2d = ix + iy*grid_cells.x + (iz+2)*grid_cells.x*grid_cells.y;
-                emitted_power[idx_2d] = tod_inc_flx;
+                emitted_power[idx_2d] = M_PI * tod_source[ix + iy*grid_cells.x];
             }
 
         }
@@ -151,7 +151,7 @@ namespace
     __global__
     void count_to_flux_tod(
             const Vector<int> grid_cells,
-            const Float power_per_photon, const Float tod_inc_flx,
+            const Float power_per_photon, const Float* __restrict__ tod_source,
             const Float* __restrict__ count,
             Float* __restrict__ flux_dn, Float* __restrict__ flux_up)
     {
@@ -162,8 +162,10 @@ namespace
         {
             const int idx = icol_x + icol_y*grid_cells.x;
 
-            flux_dn[idx] += tod_inc_flx;
-            flux_up[idx] += tod_inc_flx + count[idx] * power_per_photon;
+            const Float tod_flux = M_PI * tod_source[idx];
+
+            flux_dn[idx] += tod_flux;
+            flux_up[idx] += tod_flux + count[idx] * power_per_photon;
         }
     }
 
@@ -208,6 +210,70 @@ namespace
             flux[idx] += count[idx] * power_per_photon / (z_lev[iz+1] - z_lev[iz]);
         }
     }
+
+    // No scat LW flux formulation from RTE based on source Clough et al. 1992 (doi:10.1029/92JD01419) Eq 13,
+    // 3 Gauss-Jacobi-5 angles from Hogan 2023 (doi:10.1002/qj.4598) Table 1.
+    __global__
+    void tod_source_bg_noscat(
+            const int n_col, const int n_lay, const int n_domain_top,
+            const Float eps, const Float tod_inc_flx,
+            const Float* __restrict__ tau_tot,
+            const Float* __restrict__ lay_source,
+            const Float* __restrict__ lev_source,
+            Float* __restrict__ tod_source)
+    {
+        const int icol = blockIdx.x*blockDim.x + threadIdx.x;
+
+        if (icol < n_col)
+        {
+            constexpr int n_ang = 3;
+            const Float Ds[n_ang] = {Float(1./0.1024922169), Float(1./0.4417960320), Float(1./0.8633751621) };
+            const Float weights[n_ang] = {Float(0.0437820218), Float(0.3875796738), Float(0.5686383044) };
+
+            Float flux_dn = Float(0.);
+
+            for (int iang=0; iang<n_ang; ++iang)
+            {
+                const Float D = Ds[iang];
+                Float rad_dn = tod_inc_flx / Float(M_PI);
+
+                for (int ilay=n_lay-1; ilay>=n_domain_top; --ilay)
+                {
+                    const int idx = icol + ilay*n_col;
+
+                    const Float tau_loc = tau_tot[idx] * D;
+                    const Float trans = exp(-tau_loc);
+
+                    const Float fact = (tau_loc > Float(0.) && (tau_loc*tau_loc) > eps) ?
+                                       (Float(1.) - trans) / tau_loc - trans :
+                                       tau_loc * (Float(.5) - Float(1.)/Float(3.)*tau_loc);
+
+                    const Float lev_source_bot = lev_source[idx];
+
+                    const Float source_dn = (Float(1.) - trans) * lev_source_bot + Float(2.) * fact * (lay_source[idx] - lev_source_bot);
+
+                    rad_dn = trans * rad_dn + source_dn;
+                }
+
+                flux_dn += weights[iang] * rad_dn;
+            }
+
+            tod_source[icol] = flux_dn;
+        }
+    }
+
+    __global__
+    void tod_source_uniform(
+            const int n_col, const Float tod_inc_flx,
+            Float* __restrict__ tod_source)
+    {
+        const int icol = blockIdx.x*blockDim.x + threadIdx.x;
+
+        if (icol < n_col)
+        {
+            tod_source[icol] = tod_inc_flx / Float(M_PI);
+        }
+    }
 }
 
 static bool vertical_spacing_is_constant(const Array_gpu<Float,1>& z_lev_gpu, const int nz)
@@ -243,6 +309,7 @@ void Raytracer_lw::trace_rays(
         const Array_gpu<Float,2>& tau_aeros,
         const Array_gpu<Float,2>& ssa_aeros,
         const Array_gpu<Float,2>& asy_aeros,
+        const Array_gpu<Float,2>& lay_source,
         const Array_gpu<Float,2>& lev_source,
         const Array_gpu<Float,1>& sfc_source,
         const Array_gpu<Float,2>& emis_sfc,
@@ -281,6 +348,24 @@ void Raytracer_lw::trace_rays(
             tau_aeros.ptr(), ssa_aeros.ptr(), asy_aeros.ptr(),
             k_ext.ptr(), scat_asy.ptr());
 
+    // TOD flux per column: from the bg profile with tod_inc_flx at TOA, or tod_inc_flx itself without bg profile.
+    const int n_col = grid_cells.x*grid_cells.y;
+    Array_gpu<Float,1> tod_source({n_col});
+
+    const int block_col = 64;
+    const int grid_col = n_col/block_col + (n_col%block_col > 0);
+
+    if (n_lay > grid_cells.z)
+        tod_source_bg_noscat<<<grid_col, block_col>>>(
+                n_col, n_lay, grid_cells.z,
+                std::numeric_limits<Float>::epsilon(), tod_inc_flx,
+                tau_total.ptr(), lay_source.ptr(), lev_source.ptr(),
+                tod_source.ptr());
+    else
+        tod_source_uniform<<<grid_col, block_col>>>(
+                n_col, tod_inc_flx,
+                tod_source.ptr());
+
     Array_gpu<Float,3> emitted_power({grid_cells.x, grid_cells.y, grid_cells.z+2});
 
     const int block_pwr_x = 64;
@@ -292,7 +377,7 @@ void Raytracer_lw::trace_rays(
     get_emitted_power<<<grid_pwr, block_pwr>>>(
             grid_cells,
             tau_total.ptr(), ssa_total.ptr(), lev_source.ptr(),
-            sfc_source.ptr(), emis_sfc.ptr(), tod_inc_flx,
+            sfc_source.ptr(), emis_sfc.ptr(), tod_source.ptr(),
             emitted_power.ptr());
 
     // Build alias tables for emission source sampling.
@@ -369,8 +454,6 @@ void Raytracer_lw::trace_rays(
     // Constant dz implies the old uniform null-cell walls, valid for any kn_grid.
     const bool dz_constant = vertical_spacing_is_constant(z_lev, grid_cells.z);
 
-    const Float tod_source = tod_inc_flx / Float(M_PI);
-
     launch_ray_tracer_lw_kernel(
                 switch_independent_column, dz_constant,
                 grid, block,
@@ -386,7 +469,7 @@ void Raytracer_lw::trace_rays(
                 atmos_count.ptr(),
                 k_ext.ptr(), scat_asy.ptr(),
                 emis_sfc.ptr(),
-                lev_source.ptr(), sfc_source.ptr(), tod_source,
+                lev_source.ptr(), sfc_source.ptr(), tod_source.ptr(),
                 grid_size, grid_d, grid_cells, kn_grid,
                 z_lev.ptr(), kn_z_lev.ptr(), z_lut.ptr(), kn_z_lut.ptr(),
                 lut_dz, int(z_lut.size()),
@@ -406,7 +489,7 @@ void Raytracer_lw::trace_rays(
     count_to_flux_tod<<<grid_2d, block_2d>>>(
             grid_cells,
             power_per_photon,
-            tod_inc_flx,
+            tod_source.ptr(),
             tod_net_count.ptr(),
             flux_tod_dn.ptr(),
             flux_tod_up.ptr());

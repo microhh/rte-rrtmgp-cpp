@@ -37,7 +37,7 @@ void launch_ray_tracer_lw_kernel(
         const Float* __restrict__ surface_emis,
         const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
-        const Float tod_source,
+        const Float* __restrict__ tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,

@@ -549,7 +549,7 @@ void solve_radiation(int argc, char** argv)
             raytracer_lw.set_rng_seed(get_ini_value<Int>(settings, "longwave", "rng_seed", Int(0)));
             const Vector<int> grid_cells = {nx, ny, n_z_in};
 
-            const Float lw_flux_tod = bg_profile_present ? lw_pp_flux_dn({1, grid_cells.z+1}) : Float(0.);
+            const Float lw_flux_tod = lw_inc_flux({1,1});
 
             Status::print_message("Starting the longwave raytracer!!");
 
@@ -583,6 +583,7 @@ void solve_radiation(int argc, char** argv)
                    lw_tau_aer_g,
                    lw_ssa_aer_g,
                    lw_asy_aer_g,
+                   source_lay_g,
                    source_lev_g,
                    source_sfc_g,
                    emis_sfc_g,

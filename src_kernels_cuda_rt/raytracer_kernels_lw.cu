@@ -85,7 +85,7 @@ namespace
             const Float* __restrict__ z_lev,
             const Float* __restrict__ lev_source,
             const Float* __restrict__ sfc_source,
-            const Float tod_source,
+            const Float* __restrict__ tod_source,
             Float* __restrict__ const tod_net_count,
             Float* __restrict__ const surface_net_count,
             Float* __restrict__ const atmos_count,
@@ -136,7 +136,7 @@ namespace
                 azi = Float(2.*M_PI)*rng();
 
                 photon.starting_idx = ij;
-                emitter_planck = tod_source;
+                emitter_planck = tod_source[ij];
 
             }
             else
@@ -193,7 +193,7 @@ __global__ void ray_tracer_lw_kernel(
         const Float* __restrict__ surface_emis,
         const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
-        const Float tod_source,
+        const Float* __restrict__ tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,
@@ -348,7 +348,7 @@ __global__ void ray_tracer_lw_kernel(
                 if (ij < 0 || ij >=grid_cells.x*grid_cells.y) printf("Out of bounds at TOD \n");
                 #endif
 
-                const Float net_tod_exchange = photon_weight * net_exchange_factor(emitter_planck, tod_source);
+                const Float net_tod_exchange = photon_weight * net_exchange_factor(emitter_planck, tod_source[ij]);
                 total_emission_weight += net_tod_exchange;
 
                 write_emission(photon, src_type, total_emission_weight, tod_net_count, surface_net_count, atmos_count);
@@ -531,7 +531,7 @@ void launch_ray_tracer_lw_kernel(
         const Float* __restrict__ surface_emis,
         const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
-        const Float tod_source,
+        const Float* __restrict__ tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,
