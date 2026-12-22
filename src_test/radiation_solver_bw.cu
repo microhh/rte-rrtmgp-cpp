@@ -539,6 +539,7 @@ void Radiation_solver_bw_longwave::solve_gpu(
         const bool switch_delta_aerosol,
         const bool switch_lw_scattering,
         const bool switch_raytracing,
+        const bool switch_window,
         const Vector<int>& grid_cells,
         const Vector<Float>& grid_d,
         const Vector<int>& kn_grid,
@@ -554,7 +555,8 @@ void Radiation_solver_bw_longwave::solve_gpu(
         const Array_gpu<Float,2>& rh,
         const Aerosol_concs_gpu& aerosol_concs,
         const Camera& camera,
-        Array_gpu<Float,2>& radiance)
+        Array_gpu<Float,2>& radiance,
+        Array_gpu<Float,2>& radiance_window)
 {
     const int n_col = p_lay.dim(1);
     const int n_lay = p_lay.dim(2);
@@ -582,6 +584,11 @@ void Radiation_solver_bw_longwave::solve_gpu(
 
     Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(cam_nx, cam_ny, radiance.ptr());
 
+    // additionally, sum radiance bands lying entirely within the 8-14 um atmospheric window
+    if (switch_window)
+        Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(cam_nx, cam_ny, radiance_window.ptr());
+
+    const Array<Float,2>& band_limits_wvn(this->kdist_gpu->get_band_lims_wavenumber());
     const Array<int, 2>& band_limits_gpt(this->kdist_gpu->get_band_lims_gpoint());
 
     int previous_band = 0;
@@ -726,149 +733,14 @@ void Radiation_solver_bw_longwave::solve_gpu(
                     flux_camera,
                     radiance);
 
+            // window-only summation: 8-14 um  = 714.286-1250 cm-1
+            if (switch_window && band_limits_wvn({1, band}) >= Float(714.286) && band_limits_wvn({2, band}) <= Float(1250.))
+                raytracer.add_camera(camera, flux_camera, radiance_window);
+
             previous_band = band;
         }
     }
 }
-
-//void Radiation_solver_bw_longwave::solve_gpu(
-//        const bool switch_fluxes,
-//        const bool switch_cloud_optics,
-//        const bool switch_output_optical,
-//        const bool switch_output_bnd_fluxes,
-//        const Gas_concs_gpu& gas_concs,
-//        const Array_gpu<Float,2>& p_lay, const Array_gpu<Float,2>& p_lev,
-//        const Array_gpu<Float,2>& t_lay, const Array_gpu<Float,2>& t_lev,
-//        Array_gpu<Float,2>& col_dry,
-//        const Array_gpu<Float,1>& t_sfc, const Array_gpu<Float,2>& emis_sfc,
-//        const Array_gpu<Float,2>& lwp, const Array_gpu<Float,2>& iwp,
-//        const Array_gpu<Float,2>& rel, const Array_gpu<Float,2>& dei,
-//        Array_gpu<Float,3>& tau, Array_gpu<Float,3>& lay_source,
-//        Array_gpu<Float,3>& lev_source_inc, Array_gpu<Float,3>& lev_source_dec, Array_gpu<Float,2>& sfc_source,
-//        Array_gpu<Float,2>& lw_flux_up, Array_gpu<Float,2>& lw_flux_dn, Array_gpu<Float,2>& lw_flux_net,
-//        Array_gpu<Float,3>& lw_bnd_flux_up, Array_gpu<Float,3>& lw_bnd_flux_dn, Array_gpu<Float,3>& lw_bnd_flux_net)
-//{
-//    throw std::runtime_error("Longwave backward raytracing is not implemented");
-
-    /*
-    const int n_col = p_lay.dim(1);
-    const int n_lay = p_lay.dim(2);
-    const int n_lev = p_lev.dim(2);
-    const int n_gpt = this->kdist_gpu->get_ngpt();
-    const int n_bnd = this->kdist_gpu->get_nband();
-
-    const Bool top_at_1 = p_lay({1, 1}) < p_lay({1, n_lay});
-
-    optical_props = std::make_unique<Optical_props_1scl_rt>(n_col, n_lay, *kdist_gpu);
-    sources = std::make_unique<Source_func_lw_rt>(n_col, n_lay, *kdist_gpu);
-
-    if (switch_cloud_optics)
-        cloud_optical_props = std::make_unique<Optical_props_1scl_rt>(n_col, n_lay, *cloud_optics_gpu);
-
-    if (col_dry.size() == 0)
-    {
-        col_dry.set_dims({n_col, n_lay});
-        Gas_optics_rrtmgp_rt::get_col_dry(col_dry, gas_concs.get_vmr("h2o"), p_lev);
-    }
-
-    if (switch_fluxes)
-    {
-        Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(n_lev, n_col, lw_flux_up.ptr());
-        Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(n_lev, n_col, lw_flux_dn.ptr());
-        Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(n_lev, n_col, lw_flux_net.ptr());
-    }
-
-    const Array<int, 2>& band_limits_gpt(this->kdist_gpu->get_band_lims_gpoint());
-    for (int igpt=1; igpt<=n_gpt; ++igpt)
-    {
-        int band = 0;
-        for (int ibnd=1; ibnd<=n_bnd; ++ibnd)
-        {
-            if (igpt <= band_limits_gpt({2, ibnd}))
-            {
-                band = ibnd;
-                break;
-            }
-        }
-
-        //kdist_gpu->gas_optics(
-        //        igpt-1,
-        //        p_lay,
-        //        p_lev,
-        //        t_lay,
-        //        t_sfc,
-        //        gas_concs,
-        //        optical_props,
-        //        *sources,
-        //        col_dry,
-        //        t_lev);
-
-        if (switch_cloud_optics)
-        {
-            cloud_optics_gpu->cloud_optics(
-                    band,
-                    lwp,
-                    iwp,
-                    rel,
-                    dei,
-                    *cloud_optical_props);
-            // cloud->delta_scale();
-
-            // Add the cloud optical props to the gas optical properties.
-            add_to(
-                    dynamic_cast<Optical_props_1scl_rt&>(*optical_props),
-                    dynamic_cast<Optical_props_1scl_rt&>(*cloud_optical_props));
-        }
-
-        // Store the optical properties, if desired.
-        if (switch_output_optical)
-        {
-            Gpt_combine_kernels_cuda_rt::get_from_gpoint(
-                    n_col, n_lay, igpt-1, tau.ptr(), lay_source.ptr(), lev_source_inc.ptr(), lev_source_dec.ptr(),
-                    optical_props->get_tau().ptr(), (*sources).get_lay_source().ptr(),
-                    (*sources).get_lev_source_inc().ptr(), (*sources).get_lev_source_dec().ptr());
-
-            Gpt_combine_kernels_cuda_rt::get_from_gpoint(
-                    n_col, igpt-1, sfc_source.ptr(), (*sources).get_sfc_source().ptr());
-        }
-
-
-        if (switch_fluxes)
-        {
-            constexpr int n_ang = 1;
-
-            std::unique_ptr<Fluxes_broadband_rt> fluxes =
-                    std::make_unique<Fluxes_broadband_rt>(n_col, 1, n_lev);
-
-            rte_lw.rte_lw(
-                    optical_props,
-                    top_at_1,
-                    *sources,
-                    emis_sfc.subset({{ {band, band}, {1, n_col}}}),
-                    Array_gpu<Float,1>(), // Add an empty array, no inc_flux.
-                    (*fluxes).get_flux_up(),
-                    (*fluxes).get_flux_dn(),
-                    n_ang);
-
-            (*fluxes).net_flux();
-
-            // Copy the data to the output.
-            Gpt_combine_kernels_cuda_rt::add_from_gpoint(
-                    n_col, n_lev, lw_flux_up.ptr(), lw_flux_dn.ptr(), lw_flux_net.ptr(),
-                    (*fluxes).get_flux_up().ptr(), (*fluxes).get_flux_dn().ptr(), (*fluxes).get_flux_net().ptr());
-
-
-            if (switch_output_bnd_fluxes)
-            {
-                Gpt_combine_kernels_cuda_rt::get_from_gpoint(
-                        n_col, n_lev, igpt-1, lw_bnd_flux_up.ptr(), lw_bnd_flux_dn.ptr(), lw_bnd_flux_net.ptr(),
-                        (*fluxes).get_flux_up().ptr(), (*fluxes).get_flux_dn().ptr(), (*fluxes).get_flux_net().ptr());
-
-            }
-        }
-    }
-    */
-//}
 
 // color matchin functions from https://jcgt.org/published/0002/02/01/paper.pdf
 

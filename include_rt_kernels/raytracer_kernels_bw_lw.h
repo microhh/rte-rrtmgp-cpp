@@ -9,14 +9,9 @@
 #include "raytracer_camera.h"
 
 
-// CvH TODO THIS SHOULD GO IN A NAMESPACE, CHECK WITH MENNO.
-
 using Raytracer_definitions::Vector;
 using Raytracer_definitions::Optics_scat;
 using Raytracer_definitions::Grid_knull;
-using namespace Raytracer_functions;
-
-
 
 #ifdef RTE_USE_SP
 constexpr int bw_lw_kernel_block= 128;
@@ -31,6 +26,7 @@ constexpr int bw_lw_kernel_grid = 256;
 // Host-side launcher for the templated ray_tracer_kernel_bw_lw
 void launch_ray_tracer_kernel_bw_lw(
         const bool dz_constant,
+        const bool bg_present,
         const dim3 grid,
         const dim3 block,
         const Int rng_offset,

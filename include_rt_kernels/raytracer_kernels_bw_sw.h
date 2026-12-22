@@ -9,12 +9,10 @@
 #include "raytracer_camera.h"
 
 
-// CvH TODO THIS SHOULD GO IN A NAMESPACE, CHECK WITH MENNO.
-
 using Raytracer_definitions::Vector;
 using Raytracer_definitions::Optics_scat;
 using Raytracer_definitions::Grid_knull;
-using namespace Raytracer_functions;
+using Raytracer_definitions::Surface_props;
 
 
 
@@ -39,6 +37,7 @@ constexpr Float sun_hemisphere_sa_fraction = Float(1.0822393359255502e-05);
 void launch_ray_tracer_kernel_bw_sw(
         const bool tod_diffuse,
         const bool dz_constant,
+        const bool bg_present,
         const dim3 grid,
         const dim3 block,
         const size_t shared_mem_bytes,

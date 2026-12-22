@@ -12,7 +12,7 @@ namespace
 
     constexpr Float w_thres = 0.5;
 
-    template<Bool dz_constant> __device__
+     __device__
     inline void reset_photon(
             Photon& photon,
             Float* __restrict__ camera_shot,
@@ -28,6 +28,7 @@ namespace
             Float& weight, int& bg_idx,
             const Camera& camera,
             const int kbg,
+            const Float z_top,
             const Float* __restrict__ z_lev_bg,
             const Float* __restrict__ z_lev,
             const Float* __restrict__ kn_z_lev,
@@ -66,15 +67,15 @@ namespace
             photon.direction = {camera.mx.x, camera.my.x, camera.mz.x};
             photon.position.x = (Float(ij_cam % camera.nx) + rng()) * (grid_size.x / camera.nx);
             photon.position.y = (Float(ij_cam / camera.nx) + rng()) * (grid_size.y / camera.ny);
-            photon.position.z = z_lev_bg[kbg] - s_min;
+            photon.position.z = z_top - s_min;
         }
 
-        // if camera starts above domain top, bring photon towards domain top
-        if ((photon.position.z > z_lev_bg[kbg]) and (photon.direction.z < Float(0.)))
+        // if camera starts above TOA, bring photon towards TOA
+        if ((photon.position.z > z_top) and (photon.direction.z < Float(0.)))
         {
-            Float ds = (photon.position.z - z_lev_bg[kbg]) / photon.direction.z;
+            Float ds = (photon.position.z - z_top) / photon.direction.z;
 
-            photon.position.z = z_lev_bg[kbg] - s_min;
+            photon.position.z = z_top - s_min;
             photon.position.y += photon.direction.y * ds;
             photon.position.x += photon.direction.x * ds;
 
@@ -111,7 +112,7 @@ namespace
     }
 }
 
-template<Bool dz_constant>__global__
+template<Bool dz_constant, Bool bg_present>__global__
 void ray_tracer_kernel_bw_lw(
         const Int rng_offset,
         const Int photons_per_pixel,
@@ -142,7 +143,7 @@ void ray_tracer_kernel_bw_lw(
     const int n = blockDim.x * blockIdx.x + threadIdx.x;
 
     const Vector<Float> kn_grid_d = grid_size / kn_grid;
-    const Float z_top = z_lev_bg[kbg];
+    const Float z_top = bg_present ? z_lev_bg[kbg] : grid_size.z;
 
     Random_number_generator<Float> rng(n + rng_offset);
 
@@ -164,7 +165,7 @@ void ray_tracer_kernel_bw_lw(
 
         Photon photon;
 
-        reset_photon<dz_constant>(
+        reset_photon(
                 photon, camera_shot,
                 ij_cam, n, rng,
                 k_null_grid, k_ext,
@@ -172,7 +173,7 @@ void ray_tracer_kernel_bw_lw(
                 grid_size, grid_cells,
                 weight, bg_idx,
                 camera,
-                kbg, z_lev_bg,
+                kbg, z_top, z_lev_bg,
                 z_lev, kn_z_lev, z_lut, kn_z_lut, lut_dz, lut_size,
                 s_min, s_min_bg);
 
@@ -194,6 +195,12 @@ void ray_tracer_kernel_bw_lw(
             // 1D raytracing between TOD and TOA?
             if (photon.position.z > grid_size.z)
             {
+                if (!bg_present)
+                {
+                    atomicAdd(&camera_count[ij_cam], weight * tod_incoming_flux / Float(M_PI));
+                    break;
+                }
+
                 const bool bg_empty = !(k_ext_bg[bg_idx] > Float(0.));
                 const Float dn = bg_empty ? Float(0.) : max(Float_epsilon, tau / k_ext_bg[bg_idx]);
                 d_max = abs( (photon.direction.z>0) ? (z_lev_bg[bg_idx+1] - photon.position.z) / photon.direction.z : (z_lev_bg[bg_idx] - photon.position.z) / photon.direction.z );
@@ -517,6 +524,7 @@ void ray_tracer_kernel_bw_lw(
 
 void launch_ray_tracer_kernel_bw_lw(
         const bool dz_constant,
+        const bool bg_present,
         const dim3 grid,
         const dim3 block,
         const Int rng_offset,
@@ -562,5 +570,8 @@ void launch_ray_tracer_kernel_bw_lw(
                 camera, nbg);
     };
 
-    dz_constant ? launch(ray_tracer_kernel_bw_lw<true>) : launch(ray_tracer_kernel_bw_lw<false>);
+    if (dz_constant)
+        bg_present ? launch(ray_tracer_kernel_bw_lw<true, true>) : launch(ray_tracer_kernel_bw_lw<true, false>);
+    else
+        bg_present ? launch(ray_tracer_kernel_bw_lw<false, true>) : launch(ray_tracer_kernel_bw_lw<false, false>);
 }

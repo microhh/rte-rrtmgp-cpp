@@ -40,10 +40,9 @@ namespace
         return (dot(d, s) > Float(0.)) && (dot(dxs, dxs) < sin2_half_angle);
     }
 
-    template<Bool dz_constant> __device__
+    template<Bool dz_constant, Bool bg_present> __device__
     Float transmission_direct_sun(
             Photon photon,
-            const int n,
             Random_number_generator<Float>& rng,
             const Vector<Float>& sun_dir,
             const Grid_knull* __restrict__ k_null_grid,
@@ -84,6 +83,9 @@ namespace
 
             if (photon.position.z > grid_size.z)
             {
+                if (!bg_present)
+                    return exp(Float(-1.) * tau_min);
+
                 const Float zl_bot = z_lev_bg[bg_idx];
                 const Float zl_top = z_lev_bg[bg_idx+1];
                 const Float z_frac = min(max((zl_top - photon.position.z) / (zl_top - zl_bot), Float(0.)), Float(1.));
@@ -181,7 +183,7 @@ namespace
         }
     }
 
-    template<Bool dz_constant> __device__
+    template<Bool dz_constant, Bool bg_present> __device__
     inline void reset_photon(
             Photon& photon,
             Float* __restrict__ camera_count_direct,
@@ -199,6 +201,7 @@ namespace
             Float& weight, int& bg_idx,
             const Camera& camera,
             const int kbg,
+            const Float z_top,
             const Float* __restrict__ bg_tau_cum,
             const Float* __restrict__ z_lev_bg,
             const Float* __restrict__ z_lev,
@@ -238,15 +241,15 @@ namespace
             photon.direction = {camera.mx.x, camera.my.x, camera.mz.x};
             photon.position.x = (Float(ij_cam % camera.nx) + rng()) * (grid_size.x / camera.nx);
             photon.position.y = (Float(ij_cam / camera.nx) + rng()) * (grid_size.y / camera.ny);
-            photon.position.z = z_lev_bg[kbg] - s_min;
+            photon.position.z = z_top - s_min;
         }
 
-        // if camera starts above domain top, bring photon towards domain top
-        if ((photon.position.z > z_lev_bg[kbg]) and (photon.direction.z < Float(0.)))
+        // if camera starts above TOA, bring photon towards TOA
+        if ((photon.position.z > z_top) and (photon.direction.z < Float(0.)))
         {
-            Float ds = (photon.position.z - z_lev_bg[kbg]) / photon.direction.z;
+            Float ds = (photon.position.z - z_top) / photon.direction.z;
 
-            photon.position.z = z_lev_bg[kbg] - s_min;
+            photon.position.z = z_top - s_min;
             photon.position.y += photon.direction.y * ds;
             photon.position.x += photon.direction.x * ds;
 
@@ -272,7 +275,7 @@ namespace
 
         if (sun_cone(photon.direction, sun_direction))
         {
-            const Float trans_sun = transmission_direct_sun<dz_constant>(photon,n,rng,sun_direction,
+            const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,rng,sun_direction,
                                        k_null_grid,k_ext,
                                        bg_tau_cum, z_lev_bg, bg_idx,
                                        kn_grid, kn_grid_d, grid_d,
@@ -307,7 +310,6 @@ namespace
         }
         else if (kind == Phase_kind::Mie)
         {
-            // return interpolate_mie_phase_table(mie_phase_ang, mie_phase, max(0.05, acos(cos_angle)), r_eff, mie_table_size) * sun_solid_angle;
             return mie_interpolate_phase_table(mie_phase_ang, mie_phase, acos(cos_angle), r_eff, ijk, mie_table_size) * sun_solid_angle;
         }
         else if (kind == Phase_kind::Rayleigh)
@@ -325,7 +327,7 @@ namespace
     }
 }
 
-template<Bool tod_diffuse, Bool dz_constant>__global__
+template<Bool tod_diffuse, Bool dz_constant, Bool bg_present>__global__
 void ray_tracer_kernel_bw_sw(
         const Int rng_offset,
         const Int photons_per_pixel,
@@ -362,16 +364,13 @@ void ray_tracer_kernel_bw_sw(
     Float* bg_tau_cum = &shared_arrays[mie_phase_table_size+mie_cdf_table_size];
     if (threadIdx.x==0)
     {
-        if (mie_cdf_table_size > 0)
+        for (int mie_i=0; mie_i<mie_cdf_table_size; ++mie_i)
         {
-            for (int mie_i=0; mie_i<mie_cdf_table_size; ++mie_i)
-            {
-                mie_cdf_shared[mie_i] = mie_cdf[mie_i];
-            }
-            for (int mie_i=0; mie_i<mie_phase_table_size; ++mie_i)
-            {
-                mie_phase_ang_shared[mie_i] = mie_phase_ang[mie_i];
-            }
+            mie_cdf_shared[mie_i] = mie_cdf[mie_i];
+        }
+        for (int mie_i=0; mie_i<mie_phase_table_size; ++mie_i)
+        {
+            mie_phase_ang_shared[mie_i] = mie_phase_ang[mie_i];
         }
 
         bg_tau_cum[kbg] = Float(0.);
@@ -383,12 +382,14 @@ void ray_tracer_kernel_bw_sw(
 
     __syncthreads();
 
+    const bool cloud_mie = (mie_cdf_table_size > 0) && (mie_phase_table_size > 0);
+
     Vector<Float> surface_normal = {0, 0, 1};
 
     const int n = blockDim.x * blockIdx.x + threadIdx.x;
 
     const Vector<Float> kn_grid_d = grid_size / kn_grid;
-    const Float z_top = z_lev_bg[kbg];
+    const Float z_top = bg_present ? z_lev_bg[kbg] : grid_size.z;
 
     Random_number_generator<Float> rng(n + rng_offset);
 
@@ -408,7 +409,7 @@ void ray_tracer_kernel_bw_sw(
 
         Photon photon;
 
-        reset_photon<dz_constant>(
+        reset_photon<dz_constant, bg_present>(
                 photon, camera_count_direct, camera_shot,
                 ij_cam, n, rng, sun_direction,
                 k_null_grid, k_ext,
@@ -416,7 +417,7 @@ void ray_tracer_kernel_bw_sw(
                 grid_size, grid_cells,
                 weight, bg_idx,
                 camera,
-                kbg, bg_tau_cum, z_lev_bg,
+                kbg, z_top, bg_tau_cum, z_lev_bg,
                 z_lev, kn_z_lev, z_lut, kn_z_lut, lut_dz, lut_size,
                 s_min, s_min_bg);
 
@@ -438,6 +439,9 @@ void ray_tracer_kernel_bw_sw(
             // 1D raytracing between TOD and TOA?
             if (photon.position.z > grid_size.z)
             {
+                if (!bg_present)
+                    break;
+
                 const Float dn = max(Float_epsilon, tau / k_ext_bg[bg_idx]);
                 d_max = abs( (photon.direction.z>0) ? (z_lev_bg[bg_idx+1] - photon.position.z) / photon.direction.z : (z_lev_bg[bg_idx] - photon.position.z) / photon.direction.z );
                 if (dn >= d_max)
@@ -522,7 +526,7 @@ void ray_tracer_kernel_bw_sw(
 
                         // TOD direct contribution
                         const Float p_direct = probability_from_source(photon, sun_direction, sun_solid_angle, g, mie_phase_ang_shared, mie_phase, r_eff, 0, 0, surface_normal, kind);
-                        const Float trans_sun = transmission_direct_sun<dz_constant>(photon,n,rng,sun_direction,
+                        const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,rng,sun_direction,
                                                     k_null_grid,k_ext,
                                                     bg_tau_cum, z_lev_bg, bg_idx,
                                                     kn_grid, kn_grid_d, grid_d,
@@ -541,7 +545,7 @@ void ray_tracer_kernel_bw_sw(
                             Vector<Float> diffuse_direction = {sin_theta*sin(azi_tod), sin_theta*cos(azi_tod), mu_tod};
 
                             const Float p_diffuse = probability_from_source(photon, diffuse_direction, Float(4.*M_PI), g, mie_phase_ang_shared, mie_phase, r_eff, 0, 0, surface_normal, kind);
-                            const Float trans_dif = transmission_direct_sun<dz_constant>(photon,n,rng,diffuse_direction,
+                            const Float trans_dif = transmission_direct_sun<dz_constant, bg_present>(photon,rng,diffuse_direction,
                                                         k_null_grid,k_ext,
                                                         bg_tau_cum, z_lev_bg, bg_idx,
                                                         kn_grid, kn_grid_d, grid_d,
@@ -633,7 +637,7 @@ void ray_tracer_kernel_bw_sw(
 
                         auto trans_to = [&](const Vector<Float>& dir)
                         {
-                            return transmission_direct_sun<dz_constant>(photon,n,rng,dir,
+                            return transmission_direct_sun<dz_constant, bg_present>(photon,rng,dir,
                                         k_null_grid,k_ext,
                                         bg_tau_cum, z_lev_bg, bg_idx,
                                         kn_grid, kn_grid_d, grid_d,
@@ -808,7 +812,7 @@ void ray_tracer_kernel_bw_sw(
                                     break;
                             }
                             const Float cos_scat = (scatter_type == 0) ? rayleigh(rng()) : // gases -> rayleigh,
-                                                   (scatter_type == 1) ? ( (mie_cdf_table_size > 0) //clouds: Mie or HG
+                                                   (scatter_type == 1) ? ( cloud_mie //clouds: Mie or HG
                                                                             ? cos( mie_sample_angle(mie_cdf_shared, mie_ang, rng(), r_eff, ijk, mie_cdf_table_size) )
                                                                             :  henyey(g, rng()))
                                                                    : henyey(g, rng()); //aerosols
@@ -816,12 +820,12 @@ void ray_tracer_kernel_bw_sw(
 
                             // SUN SCATTERING GOES HERE
                             const Phase_kind kind = (scatter_type == 0) ? Phase_kind::Rayleigh :
-                                                    (scatter_type == 1) ? (mie_phase_table_size > 0)
+                                                    (scatter_type == 1) ? cloud_mie
                                                                         ? Phase_kind::Mie
                                                                         : Phase_kind::HG
                                                                 : Phase_kind::HG;
                             const Float p_sun = probability_from_source(photon, sun_direction, sun_solid_angle, g, mie_phase_ang_shared, mie_phase, r_eff, ijk, mie_phase_table_size, surface_normal, kind);
-                            const Float trans_sun = transmission_direct_sun<dz_constant>(photon,n,rng,sun_direction,
+                            const Float trans_sun = transmission_direct_sun<dz_constant, bg_present>(photon,rng,sun_direction,
                                                         k_null_grid,k_ext,
                                                         bg_tau_cum, z_lev_bg, bg_idx,
                                                         kn_grid, kn_grid_d, grid_d,
@@ -839,7 +843,7 @@ void ray_tracer_kernel_bw_sw(
                                 Vector<Float> diffuse_direction = {sin_theta*sin(azi_tod), sin_theta*cos(azi_tod), mu_tod};
 
                                 const Float p_diffuse = probability_from_source(photon, diffuse_direction, Float(4.*M_PI), g, mie_phase_ang_shared, mie_phase, r_eff, ijk, mie_phase_table_size, surface_normal, kind);
-                                const Float trans_dif = transmission_direct_sun<dz_constant>(photon,n,rng,diffuse_direction,
+                                const Float trans_dif = transmission_direct_sun<dz_constant, bg_present>(photon,rng,diffuse_direction,
                                                             k_null_grid,k_ext,
                                                             bg_tau_cum, z_lev_bg, bg_idx,
                                                             kn_grid, kn_grid_d, grid_d,
@@ -969,8 +973,9 @@ void ray_tracer_kernel_bw_sw(
                 const Float sz = abs((direction.z > 0) ? (z_lev[k+1] - position.z)/direction.z : (z_lev[k] - position.z)/direction.z);
                 const Float s_min = min(sx, min(sy, sz));
 
-                liwp_sum += s_min * (lwp[ijk] + iwp[ijk]);
-                tauc_sum += s_min * tau_cloud[ijk];
+                const Float dz = z_lev[k+1] - z_lev[k];
+                liwp_sum += s_min * (lwp[ijk] + iwp[ijk]) / dz;
+                tauc_sum += s_min * tau_cloud[ijk] / dz;
                 if (!reached_cloud)
                 {
                     dist += s_min;
@@ -995,9 +1000,8 @@ void ray_tracer_kernel_bw_sw(
 
             }
 
-            // divide out initial layer thicknes, equivalent to first converting lwp (g/m2) to lwc (g/m3) or optical depth to k_ext(1/m)
-            liwp_cam[pix] = liwp_sum / grid_d.z;
-            tauc_cam[pix] = tauc_sum / grid_d.z;
+            liwp_cam[pix] = liwp_sum;
+            tauc_cam[pix] = tauc_sum;
             dist_cam[pix] = reached_cloud ? dist : Float(-1) ;
             zen_cam[pix] = acos(direction.z);
         }
@@ -1010,6 +1014,7 @@ void ray_tracer_kernel_bw_sw(
 void launch_ray_tracer_kernel_bw_sw(
         const bool tod_diffuse,
         const bool dz_constant,
+        const bool bg_present,
         const dim3 grid,
         const dim3 block,
         const size_t shared_mem_bytes,
@@ -1067,7 +1072,17 @@ void launch_ray_tracer_kernel_bw_sw(
     };
 
     if (tod_diffuse)
-        dz_constant ? launch(ray_tracer_kernel_bw_sw<true, true>) : launch(ray_tracer_kernel_bw_sw<true, false>);
+    {
+        if (dz_constant)
+            bg_present ? launch(ray_tracer_kernel_bw_sw<true, true, true>) : launch(ray_tracer_kernel_bw_sw<true, true, false>);
+        else
+            bg_present ? launch(ray_tracer_kernel_bw_sw<true, false, true>) : launch(ray_tracer_kernel_bw_sw<true, false, false>);
+    }
     else
-        dz_constant ? launch(ray_tracer_kernel_bw_sw<false, true>) : launch(ray_tracer_kernel_bw_sw<false, false>);
+    {
+        if (dz_constant)
+            bg_present ? launch(ray_tracer_kernel_bw_sw<false, true, true>) : launch(ray_tracer_kernel_bw_sw<false, true, false>);
+        else
+            bg_present ? launch(ray_tracer_kernel_bw_sw<false, false, true>) : launch(ray_tracer_kernel_bw_sw<false, false, false>);
+    }
 }

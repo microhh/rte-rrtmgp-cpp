@@ -42,7 +42,7 @@ namespace
     // Net exchange factor between emitting and absorbing cell with balance heuristic over both directions between emitting and absorbing cell for power-based sampling.
     // see e.g. De Lataillade et al. (2002); Veach & Guibas (1995).
     __device__
-    inline Float net_exchange_factor(const int src_type, const Float emitter_planck, const Float absorber_planck)
+    inline Float net_exchange_factor(const Float emitter_planck, const Float absorber_planck)
     {
         return (emitter_planck - absorber_planck) / (emitter_planck + absorber_planck);
     }
@@ -85,7 +85,7 @@ namespace
             const Float* __restrict__ z_lev,
             const Float* __restrict__ lev_source,
             const Float* __restrict__ sfc_source,
-            const Float tod_source,
+            const Float* __restrict__ tod_source,
             Float* __restrict__ const tod_net_count,
             Float* __restrict__ const surface_net_count,
             Float* __restrict__ const atmos_count,
@@ -136,7 +136,7 @@ namespace
                 azi = Float(2.*M_PI)*rng();
 
                 photon.starting_idx = ij;
-                emitter_planck = tod_source;
+                emitter_planck = tod_source[ij];
 
             }
             else
@@ -193,7 +193,7 @@ __global__ void ray_tracer_lw_kernel(
         const Float* __restrict__ surface_emis,
         const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
-        const Float tod_source,
+        const Float* __restrict__ tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,
@@ -295,7 +295,7 @@ __global__ void ray_tracer_lw_kernel(
                 }
                 #endif
 
-                const Float net_surface_exchange = surface_emis[ij] * photon_weight * net_exchange_factor(src_type, emitter_planck, sfc_source[ij]);
+                const Float net_surface_exchange = surface_emis[ij] * photon_weight * net_exchange_factor(emitter_planck, sfc_source[ij]);
 
                 write_photon_out(&surface_net_count[ij], net_surface_exchange);
 
@@ -348,7 +348,7 @@ __global__ void ray_tracer_lw_kernel(
                 if (ij < 0 || ij >=grid_cells.x*grid_cells.y) printf("Out of bounds at TOD \n");
                 #endif
 
-                const Float net_tod_exchange = photon_weight * net_exchange_factor(src_type, emitter_planck, tod_source);
+                const Float net_tod_exchange = photon_weight * net_exchange_factor(emitter_planck, tod_source[ij]);
                 total_emission_weight += net_tod_exchange;
 
                 write_emission(photon, src_type, total_emission_weight, tod_net_count, surface_net_count, atmos_count);
@@ -424,7 +424,7 @@ __global__ void ray_tracer_lw_kernel(
             const Float f_z = (photon.position.z - z_lev[k]) / (z_lev[k+1] - z_lev[k]);
             const Float absorber_planck = src_bot + f_z * (src_top - src_bot);
 
-            const Float net_abs_exchange = photon_weight * f_abs * net_exchange_factor(src_type, emitter_planck, absorber_planck);
+            const Float net_abs_exchange = photon_weight * f_abs * net_exchange_factor(emitter_planck, absorber_planck);
 
             write_photon_out(&atmos_count[ijk], net_abs_exchange);
 
@@ -531,7 +531,7 @@ void launch_ray_tracer_lw_kernel(
         const Float* __restrict__ surface_emis,
         const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
-        const Float tod_source,
+        const Float* __restrict__ tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,

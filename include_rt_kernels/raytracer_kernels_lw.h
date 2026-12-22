@@ -16,8 +16,6 @@ constexpr int rt_lw_kernel_block = 256;
 constexpr int rt_lw_kernel_grid = 256;
 #endif
 
-constexpr Float k_null_gas_min = Float(1.e-3);
-
 // Host-side launcher for the templated ray_tracer_lw_kernel
 void launch_ray_tracer_lw_kernel(
         const bool independent_column,
@@ -39,7 +37,7 @@ void launch_ray_tracer_lw_kernel(
         const Float* __restrict__ surface_emis,
         const Float* __restrict__ lev_source,
         const Float* __restrict__ sfc_source,
-        const Float tod_source,
+        const Float* __restrict__ tod_source,
         const Vector<Float> grid_size,
         const Vector<Float> grid_d,
         const Vector<int> grid_cells,
