@@ -54,6 +54,7 @@ class Radiation_solver_bw_longwave
             const bool switch_delta_aerosol,
             const bool switch_lw_scattering,
             const bool switch_raytracing,
+            const bool switch_window,
             const Vector<int>& grid_cells,
             const Vector<Float>& grid_d,
             const Vector<int>& kn_grid,

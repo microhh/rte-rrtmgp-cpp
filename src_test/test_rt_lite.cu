@@ -475,8 +475,6 @@ void solve_radiation(int argc, char** argv)
         // are scattering properties provided (nonzero)?
         const Bool do_lw_scattering = lw_ssa_tot.max() > Float(0.);
 
-        const Bool bg_profile_present = n_z_in < nlay;
-
         // output arrays
         Array_gpu<Float,2> lw_rt_flux_tod_dn;
         Array_gpu<Float,2> lw_rt_flux_tod_up;
@@ -488,7 +486,7 @@ void solve_radiation(int argc, char** argv)
         Array_gpu<Float,2> lw_pp_flux_up;
         Array_gpu<Float,2> lw_pp_flux_dn_dir;
 
-        if (switch_lw_plane_parallel || bg_profile_present)
+        if (switch_lw_plane_parallel )
         {
             lw_pp_flux_up.set_dims({ncol, nlev});
             lw_pp_flux_dn.set_dims({ncol, nlev});

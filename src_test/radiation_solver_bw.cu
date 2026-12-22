@@ -539,6 +539,7 @@ void Radiation_solver_bw_longwave::solve_gpu(
         const bool switch_delta_aerosol,
         const bool switch_lw_scattering,
         const bool switch_raytracing,
+        const bool switch_window,
         const Vector<int>& grid_cells,
         const Vector<Float>& grid_d,
         const Vector<int>& kn_grid,
@@ -584,7 +585,8 @@ void Radiation_solver_bw_longwave::solve_gpu(
     Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(cam_nx, cam_ny, radiance.ptr());
 
     // additionally, sum radiance bands lying entirely within the 8-14 um atmospheric window
-    Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(cam_nx, cam_ny, radiance_window.ptr());
+    if (switch_window)
+        Gas_optics_rrtmgp_kernels_cuda_rt::zero_array(cam_nx, cam_ny, radiance_window.ptr());
 
     const Array<Float,2>& band_limits_wvn(this->kdist_gpu->get_band_lims_wavenumber());
     const Array<int, 2>& band_limits_gpt(this->kdist_gpu->get_band_lims_gpoint());
@@ -732,7 +734,7 @@ void Radiation_solver_bw_longwave::solve_gpu(
                     radiance);
 
             // window-only summation: 8-14 um  = 714.286-1250 cm-1
-            if (band_limits_wvn({1, band}) >= Float(714.286) && band_limits_wvn({2, band}) <= Float(1250.))
+            if (switch_window && band_limits_wvn({1, band}) >= Float(714.286) && band_limits_wvn({2, band}) <= Float(1250.))
                 raytracer.add_camera(camera, flux_camera, radiance_window);
 
             previous_band = band;

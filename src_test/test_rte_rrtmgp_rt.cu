@@ -228,8 +228,10 @@ void solve_radiation(int argc, char** argv)
     const bool switch_lu_albedo         = get_ini_value<bool>(settings, "backward", "lu_albedo", false);
     // solve visible bands and convert to XYZ tristimulus values
     const bool switch_image             = get_ini_value<bool>(settings, "backward", "image", true);
-    // solve broadband radiances
+    // solve broadband radiances (shortwave, longwave always outputs broadband)
     const bool switch_broadband         = get_ini_value<bool>(settings, "backward", "broadband", false);
+    // additionally output lw radiance in infrared 8-14 micron window
+    const bool switch_window            = get_ini_value<bool>(settings, "backward", "infrared_window", false);
     // output additional cloud statistics for each camera pixel
     bool switch_cloud_cam         = get_ini_value<bool>(settings, "backward", "cloud_cam", false);
 
@@ -1469,7 +1471,7 @@ void solve_radiation(int argc, char** argv)
             {
                 Array<Float,2> radiance_cpu(radiance);
 
-                auto nc_var = nc_grp_backward.add_variable<Float>("radiance", {"py","px"});
+                auto nc_var = nc_grp_backward.add_variable<Float>("sw_radiance", {"py","px"});
                 nc_var.insert(radiance_cpu.v(), {0, 0});
                 nc_var.add_attribute("long_name", "shortwave radiance");
                 nc_var.add_attribute("units", "W m-2 sr-1");
@@ -1521,7 +1523,11 @@ void solve_radiation(int argc, char** argv)
         rad_lw.set_rng_seed(get_ini_value<Int>(settings, "backward", "lw_rng_seed", Int(0)));
 
         Array_gpu<Float,2> lw_radiance({camera.nx, camera.ny});
-        Array_gpu<Float,2> lw_radiance_window({camera.nx, camera.ny});
+        Array_gpu<Float,2> lw_radiance_window;
+        if (switch_window)
+        {
+            lw_radiance_window.set_dims({camera.nx, camera.ny});
+        }
 
         const Vector<int> grid_cells = {n_col_x, n_col_y, n_z_in};
 
@@ -1540,6 +1546,7 @@ void solve_radiation(int argc, char** argv)
                 switch_delta_aerosol,
                 switch_lw_scattering,
                 switch_bw_longwave,
+                switch_window,
                 grid_cells,
                 grid_d,
                 kn_grid,
@@ -1578,21 +1585,24 @@ void solve_radiation(int argc, char** argv)
         nc_var.add_attribute("long_name", "longwave radiance");
         nc_var.add_attribute("units", "W m-2 sr-1");
 
-        Array<Float,2> lw_radiance_window_cpu(lw_radiance_window);
+        if (switch_window)
+        {
+            Array<Float,2> lw_radiance_window_cpu(lw_radiance_window);
 
-        auto nc_var_win = nc_grp_backward.add_variable<Float>("lw_radiance_window", {"py","px"});
-        nc_var_win.insert(lw_radiance_window_cpu.v(), {0, 0});
-        nc_var_win.add_attribute("long_name", "longwave radiance, summed over bands within 8-14 micron");
+            auto nc_var_win = nc_grp_backward.add_variable<Float>("lw_radiance_window", {"py","px"});
+            nc_var_win.insert(lw_radiance_window_cpu.v(), {0, 0});
+            nc_var_win.add_attribute("long_name", "longwave radiance, summed over bands within 8-14 micron");
 
-        // limits of the summed bands, from the coefficient file (same selection as in the solver)
-        const Array<Float,2> wvn = rad_lw.get_band_lims_wavenumber_gpu();
-        std::ostringstream desc;
-        for (int ibnd=1; ibnd<=rad_lw.get_n_bnd_gpu(); ++ibnd)
-            if (wvn({1, ibnd}) >= Float(714.286) && wvn({2, ibnd}) <= Float(1250.))
-                desc << wvn({1, ibnd}) << "-" << wvn({2, ibnd}) << " ";
-        desc << "cm-1";
-        nc_var_win.add_attribute("summed_bands", desc.str());
-        nc_var_win.add_attribute("units", "W m-2 sr-1");
+            // limits of the summed bands, from the coefficient file (same selection as in the solver)
+            const Array<Float,2> wvn = rad_lw.get_band_lims_wavenumber_gpu();
+            std::ostringstream desc;
+            for (int ibnd=1; ibnd<=rad_lw.get_n_bnd_gpu(); ++ibnd)
+                if (wvn({1, ibnd}) >= Float(714.286) && wvn({2, ibnd}) <= Float(1250.))
+                    desc << wvn({1, ibnd}) << "-" << wvn({2, ibnd}) << " ";
+            desc << "cm-1";
+            nc_var_win.add_attribute("summed_bands", desc.str());
+            nc_var_win.add_attribute("units", "W m-2 sr-1");
+        }
     }
 
     Status::print_message("###### Finished RTE+RRTMGP solver ######");
